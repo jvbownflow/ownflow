@@ -1,4 +1,5 @@
 import "server-only";
+import { z } from "zod";
 import type { ActorContext } from "@/core/context";
 import { can } from "@/core/context";
 import { DomainError, err, ok, type Result } from "@/core/result";
@@ -35,6 +36,53 @@ export async function listOpportunities(
       [ctx.organizationId],
     )
   ).rows;
+}
+
+const createSchema = z.object({
+  customerId: z.string().uuid("Selecione um cliente."),
+  title: z.string().trim().min(3).max(200),
+  stage: z.enum(["qualification", "proposal", "negotiation"]).default("qualification"),
+  source: z.string().trim().max(80).optional(),
+  estimatedValue: z.coerce.number().min(0).default(0),
+  nextStep: z.string().trim().max(240).optional(),
+});
+
+export async function createOpportunity(ctx: ActorContext, input: unknown): Promise<Result<Opportunity>> {
+  if (!can(ctx.role, "create")) {
+    return err(new DomainError("forbidden", "Sem permissão para criar oportunidades."));
+  }
+  const parsed = createSchema.safeParse(input);
+  if (!parsed.success) {
+    return err(new DomainError("validation", "Dados inválidos.", { issues: parsed.error.flatten() }));
+  }
+  const d = parsed.data;
+
+  return ctx.db.transaction(async (tx) => {
+    const owns = await tx.query("select 1 from customers where id = $1 and organization_id = $2", [
+      d.customerId,
+      ctx.organizationId,
+    ]);
+    if (owns.rows.length === 0) return err(new DomainError("not_found", "Cliente não encontrado."));
+
+    const row = (
+      await tx.query<Opportunity>(
+        `insert into opportunities
+           (organization_id, customer_id, title, stage, status, source, owner_user_id, estimated_value, next_step)
+         values ($1,$2,$3,$4,'open',$5,$6,$7,$8)
+         returning id, title, stage, status, customer_id, estimated_value, next_step, closed_at, lost_reason, created_at`,
+        [ctx.organizationId, d.customerId, d.title, d.stage, d.source ?? null, ctx.userId, d.estimatedValue, d.nextStep ?? null],
+      )
+    ).rows[0]!;
+    await appendAudit(tx, {
+      organizationId: ctx.organizationId,
+      actorUserId: ctx.userId,
+      entityType: "opportunity",
+      entityId: row.id,
+      action: "created",
+      summary: `Oportunidade "${row.title}" criada.`,
+    });
+    return ok(row);
+  });
 }
 
 /**

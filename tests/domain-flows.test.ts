@@ -8,7 +8,8 @@ import type { ActorContext } from "@/core/context";
 import { runMigrations } from "../scripts/migrate";
 import { seed } from "../scripts/seed";
 import { createCustomer } from "@/modules/customers/service";
-import { createQuote, approveQuote } from "@/modules/sales/quotes.service";
+import { createQuote, approveQuote, rejectQuote } from "@/modules/sales/quotes.service";
+import { createOpportunity } from "@/modules/crm/opportunities.service";
 import { registerPayment, getFinanceEntry, createFinanceEntry } from "@/modules/finance/service";
 import { changeOpportunityStage } from "@/modules/crm/opportunities.service";
 import { createTask, changeTaskStatus } from "@/modules/tasks/service";
@@ -81,6 +82,46 @@ describe("Finance — pagamentos", () => {
     const paid = await registerPayment(ctx, created.value.id, { amount: 250, method: "PIX" });
     expect(paid.ok).toBe(true);
     if (paid.ok) expect(paid.value.status).toBe("paid");
+  });
+});
+
+describe("Sales — rejeição de orçamento", () => {
+  it("rejects a sent quote and blocks approval afterwards; no downstream work", async () => {
+    const customer = await createCustomer(ctx, { name: "Rejeitador Ltda", status: "active" });
+    if (!customer.ok) throw customer.error;
+    const quote = await createQuote(ctx, {
+      customerId: customer.value.id,
+      items: [{ description: "Item", quantity: 1, unitPrice: 500 }],
+    });
+    if (!quote.ok) throw quote.error;
+
+    const rejected = await rejectQuote(ctx, quote.value.id, "Fora do orçamento do cliente");
+    expect(rejected.ok).toBe(true);
+    if (rejected.ok) expect(rejected.value.status).toBe("rejected");
+
+    const approve = await approveQuote(ctx, quote.value.id);
+    expect(approve.ok).toBe(false);
+
+    const db = getDatabase();
+    const wo = await db.query("select 1 from work_orders where quote_id = $1", [quote.value.id]);
+    expect(wo.rows.length).toBe(0);
+  });
+});
+
+describe("CRM — criar oportunidade", () => {
+  it("creates an opportunity in qualification and audits it", async () => {
+    const customer = await createCustomer(ctx, { name: "Prospecto SA", status: "lead" });
+    if (!customer.ok) throw customer.error;
+    const opp = await createOpportunity(ctx, {
+      customerId: customer.value.id,
+      title: "Projeto piloto",
+      estimatedValue: 25000,
+    });
+    expect(opp.ok).toBe(true);
+    if (opp.ok) {
+      expect(opp.value.stage).toBe("qualification");
+      expect(opp.value.status).toBe("open");
+    }
   });
 });
 

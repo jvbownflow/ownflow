@@ -1,9 +1,30 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { getActorContext } from "@/core/session";
-import { changeOpportunityStage, type Stage } from "@/modules/crm/opportunities.service";
+import { changeOpportunityStage, createOpportunity, type Stage } from "@/modules/crm/opportunities.service";
+import { toFormError } from "../_actions";
 import type { FormActionState } from "@/components/form";
+
+export async function createOpportunityAction(
+  _prev: FormActionState,
+  formData: FormData,
+): Promise<FormActionState> {
+  const ctx = await getActorContext();
+  const result = await createOpportunity(ctx, {
+    customerId: formData.get("customerId"),
+    title: formData.get("title"),
+    stage: formData.get("stage"),
+    source: formData.get("source"),
+    estimatedValue: formData.get("estimatedValue"),
+    nextStep: formData.get("nextStep"),
+  });
+  if (!result.ok) return toFormError(result.error);
+
+  revalidatePath("/opportunities");
+  redirect("/opportunities");
+}
 
 export async function changeStageAction(
   _prev: FormActionState,

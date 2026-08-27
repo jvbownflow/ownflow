@@ -1,7 +1,7 @@
 import { getActorContext } from "@/core/session";
 import { can } from "@/core/context";
 import { listOpportunities } from "@/modules/crm/opportunities.service";
-import { Card, EmptyState, PageHeader, formatBRL } from "@/components/ui";
+import { Card, EmptyState, LinkButton, PageHeader, formatBRL } from "@/components/ui";
 import { StageControl } from "./stage-control";
 
 export const dynamic = "force-dynamic";
@@ -18,13 +18,16 @@ export default async function OpportunitiesPage() {
   const ctx = await getActorContext();
   const rows = await listOpportunities(ctx);
   const canUpdate = can(ctx.role, "update");
+  const newButton = can(ctx.role, "create") ? (
+    <LinkButton href="/opportunities/new">Nova oportunidade</LinkButton>
+  ) : undefined;
 
   if (rows.length === 0) {
     return (
       <>
-        <PageHeader title="Comercial" />
+        <PageHeader title="Comercial" action={newButton} />
         <Card>
-          <EmptyState title="Nenhuma oportunidade" hint="As oportunidades vêm do cadastro de clientes e do CRM." />
+          <EmptyState title="Nenhuma oportunidade" hint="Crie a primeira oportunidade do pipeline." />
         </Card>
       </>
     );
@@ -32,7 +35,11 @@ export default async function OpportunitiesPage() {
 
   return (
     <>
-      <PageHeader title="Comercial" description="Pipeline por estágio. Mover uma oportunidade é uma ação de domínio." />
+      <PageHeader
+        title="Comercial"
+        description="Pipeline por estágio. Mover uma oportunidade é uma ação de domínio."
+        action={newButton}
+      />
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3 items-start">
         {STAGES.map(({ key, label }) => {
           const items = rows.filter((r) => r.stage === key);

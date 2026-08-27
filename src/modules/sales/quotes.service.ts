@@ -224,3 +224,67 @@ export async function approveQuote(ctx: ActorContext, quoteId: string): Promise<
 
   return ok(outcome.value.updated);
 }
+
+/**
+ * Domain action: reject a quote. Emits `quote.rejected`. Only draft/sent quotes
+ * can be rejected; an approved quote already produced downstream work.
+ */
+export async function rejectQuote(
+  ctx: ActorContext,
+  quoteId: string,
+  reason?: string,
+): Promise<Result<Quote>> {
+  if (!can(ctx.role, "approve")) {
+    return err(new DomainError("forbidden", "Sem permissão para decidir orçamentos."));
+  }
+
+  const outcome = await ctx.db.transaction(async (tx) => {
+    const current = (
+      await tx.query<Quote>(
+        `select id, number, customer_id, opportunity_id, status, total_amount, subtotal_amount,
+                discount_amount, currency, valid_until, decided_at, created_at
+           from quotes where id = $1 and organization_id = $2 for update`,
+        [quoteId, ctx.organizationId],
+      )
+    ).rows[0];
+    if (!current) return err(new DomainError("not_found", "Orçamento não encontrado."));
+    if (!APPROVABLE.includes(current.status)) {
+      return err(
+        new DomainError("invalid_state", `Orçamento ${current.number} não pode ser rejeitado (status: ${current.status}).`),
+      );
+    }
+
+    const updated = (
+      await tx.query<Quote>(
+        `update quotes
+            set status = 'rejected', decided_at = now(), decided_by_user_id = $3, rejection_reason = $4
+          where id = $1 and organization_id = $2
+          returning id, number, customer_id, opportunity_id, status, total_amount, subtotal_amount,
+                    discount_amount, currency, valid_until, decided_at, created_at`,
+        [quoteId, ctx.organizationId, ctx.userId, reason ?? null],
+      )
+    ).rows[0]!;
+
+    await appendAudit(tx, {
+      organizationId: ctx.organizationId,
+      actorUserId: ctx.userId,
+      entityType: "quote",
+      entityId: updated.id,
+      action: "rejected",
+      summary: `Orçamento ${updated.number} rejeitado.${reason ? ` Motivo: ${reason}` : ""}`,
+    });
+
+    const eventId = await appendDomainEvent(tx, {
+      organizationId: ctx.organizationId,
+      type: "quote.rejected",
+      entityType: "quote",
+      entityId: updated.id,
+      payload: { quoteId: updated.id, quoteNumber: updated.number, customerId: updated.customer_id, reason: reason ?? null },
+    });
+    return ok({ updated, eventId });
+  });
+
+  if (!outcome.ok) return outcome;
+  await runAutomationsForEvent(ctx.organizationId, outcome.value.eventId);
+  return ok(outcome.value.updated);
+}

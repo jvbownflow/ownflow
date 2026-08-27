@@ -4,7 +4,7 @@ import { getActorContext } from "@/core/session";
 import { can } from "@/core/context";
 import { getQuote } from "@/modules/sales/quotes.service";
 import { Card, PageHeader, StatusBadge, formatBRL, formatDate } from "@/components/ui";
-import { ApproveButton } from "./approve-button";
+import { DecisionControls } from "./decision-controls";
 
 export const dynamic = "force-dynamic";
 
@@ -48,7 +48,7 @@ export default async function QuoteDetailPage({ params }: { params: Promise<{ id
       <PageHeader
         title={`Orçamento ${quote.number}`}
         description={`Cliente: ${quote.customer_name}`}
-        action={canApprove ? <ApproveButton quoteId={quote.id} /> : <StatusBadge status={quote.status} />}
+        action={canApprove ? <DecisionControls quoteId={quote.id} /> : <StatusBadge status={quote.status} />}
       />
 
       <Card className="mb-6">

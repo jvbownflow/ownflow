@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getActorContext } from "@/core/session";
-import { approveQuote, createQuote } from "@/modules/sales/quotes.service";
+import { approveQuote, createQuote, rejectQuote } from "@/modules/sales/quotes.service";
 import { toFormError } from "../_actions";
 import type { FormActionState } from "@/components/form";
 
@@ -23,6 +23,22 @@ export async function approveQuoteAction(
   revalidatePath(`/quotes/${quoteId}`);
   revalidatePath("/quotes");
   revalidatePath("/dashboard");
+  return { ok: true };
+}
+
+export async function rejectQuoteAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const quoteId = String(formData.get("quoteId") ?? "");
+  if (!quoteId) return { error: "Orçamento inválido." };
+
+  const ctx = await getActorContext();
+  const result = await rejectQuote(ctx, quoteId, String(formData.get("reason") ?? "") || undefined);
+  if (!result.ok) return { error: result.error.message };
+
+  revalidatePath(`/quotes/${quoteId}`);
+  revalidatePath("/quotes");
   return { ok: true };
 }
 
