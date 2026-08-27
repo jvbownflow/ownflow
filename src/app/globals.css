@@ -1,0 +1,59 @@
+@import "tailwindcss";
+
+/* OwnFlow design tokens — sober, dense, enterprise. Light-first with dark support. */
+@theme {
+  --color-canvas: #f6f7f9;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f0f2f5;
+  --color-border: #dfe3e8;
+  --color-border-strong: #c7cdd6;
+  --color-ink: #1a1d21;
+  --color-ink-muted: #5b636e;
+  --color-ink-subtle: #8a929e;
+  --color-brand: #1f5fd6;
+  --color-brand-ink: #16408f;
+  --color-positive: #1f8a4c;
+  --color-warning: #b7791f;
+  --color-critical: #c22f2f;
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+}
+
+:root {
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --color-canvas: #0f1114;
+    --color-surface: #16191d;
+    --color-surface-muted: #1c2025;
+    --color-border: #2a2f36;
+    --color-border-strong: #3a414a;
+    --color-ink: #e8eaed;
+    --color-ink-muted: #a0a7b0;
+    --color-ink-subtle: #6f7883;
+    --color-brand: #4f8bef;
+    --color-brand-ink: #7da9f4;
+    color-scheme: dark;
+  }
+}
+
+* {
+  border-color: var(--color-border);
+}
+
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+table {
+  border-collapse: collapse;
+}
