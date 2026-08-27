@@ -13,6 +13,7 @@ import { createOpportunity } from "@/modules/crm/opportunities.service";
 import { registerPayment, getFinanceEntry, createFinanceEntry } from "@/modules/finance/service";
 import { changeOpportunityStage } from "@/modules/crm/opportunities.service";
 import { createTask, changeTaskStatus } from "@/modules/tasks/service";
+import { inviteMember, changeMemberRole, setMemberActive, listMembers } from "@/modules/identity/service";
 
 let ctx: ActorContext;
 
@@ -152,6 +153,50 @@ describe("CRM — transição de estágio", () => {
     const types = events.rows.map((r) => (r as { type: string }).type);
     expect(types).toContain("opportunity.stage_changed");
     expect(types).toContain("opportunity.won");
+  });
+});
+
+describe("Identidade — equipe e papéis", () => {
+  it("invites a member, changes role, deactivates; guards owner + self", async () => {
+    const invited = await inviteMember(ctx, {
+      fullName: "Diego Testador",
+      email: "Diego.Testador@acme.example",
+      role: "member",
+    });
+    expect(invited.ok).toBe(true);
+    if (!invited.ok) return;
+    expect(invited.value.role).toBe("member");
+    expect(invited.value.email).toBe("diego.testador@acme.example");
+
+    const dup = await inviteMember(ctx, {
+      fullName: "Diego Testador",
+      email: "diego.testador@acme.example",
+      role: "viewer",
+    });
+    expect(dup.ok).toBe(false);
+
+    const promoted = await changeMemberRole(ctx, invited.value.user_id, "manager");
+    expect(promoted.ok).toBe(true);
+    if (promoted.ok) expect(promoted.value.role).toBe("manager");
+
+    const selfChange = await changeMemberRole(ctx, ctx.userId, "viewer");
+    expect(selfChange.ok).toBe(false);
+
+    const ownerChange = await changeMemberRole(ctx, invited.value.user_id, "owner" as never);
+    expect(ownerChange.ok).toBe(false);
+
+    const off = await setMemberActive(ctx, invited.value.user_id, false);
+    expect(off.ok).toBe(true);
+    if (off.ok) expect(off.value.is_active).toBe(false);
+
+    const nonAdmin: typeof ctx = { ...ctx, role: "member" };
+    const denied = await inviteMember(nonAdmin, {
+      fullName: "X", email: "x@acme.example", role: "viewer",
+    });
+    expect(denied.ok).toBe(false);
+
+    const members = await listMembers(ctx);
+    expect(members.some((m) => m.email === "diego.testador@acme.example")).toBe(true);
   });
 });
 

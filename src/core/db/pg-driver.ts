@@ -27,17 +27,34 @@ function normalize<Row>(res: pg.QueryResult): QueryResult<Row> {
   return { rows: res.rows as Row[], rowCount: res.rowCount ?? res.rows.length };
 }
 
+const TRANSIENT = new Set(["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "EPIPE"]);
+
+/** Retry once on a transient connection error — smooths over the dev db server
+ *  still booting when Next serves its first request. */
+async function withRetry<T>(op: () => Promise<T>): Promise<T> {
+  try {
+    return await op();
+  } catch (err) {
+    const code = (err as { code?: string }).code;
+    if (code && TRANSIENT.has(code)) {
+      await new Promise((r) => setTimeout(r, 1500));
+      return op();
+    }
+    throw err;
+  }
+}
+
 export function createPgDatabase(): Database {
   return {
     async query<Row = Record<string, unknown>>(sql: string, params: SqlParam[] = []) {
-      return normalize<Row>(await getPool().query(sql, params as unknown[]));
+      return withRetry(async () => normalize<Row>(await getPool().query(sql, params as unknown[])));
     },
     async exec(sql: string) {
       // Simple-query protocol: allows multiple statements in one string.
-      await getPool().query(sql);
+      await withRetry(() => getPool().query(sql));
     },
     async transaction(fn) {
-      const client = await getPool().connect();
+      const client = await withRetry(() => getPool().connect());
       try {
         await client.query("begin");
         const result = await fn({

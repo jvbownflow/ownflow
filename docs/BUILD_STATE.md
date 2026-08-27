@@ -37,9 +37,9 @@ _Registro enxuto para continuidade entre sessões. Não é diário._
 
 - `npm run typecheck` — limpo.
 - `npm run lint` — limpo.
-- `npm test` — 8 testes (2 arquivos): golden path, idempotência, papel bloqueado, pagamentos parcial/total + `finance_entry.paid`, transição de estágio, transições de tarefa.
-- `npm run build` — produção OK (18 rotas).
-- Smoke test runtime (`next start` + db-server): todas as rotas 200, zero console errors; server actions de criar cliente e aprovar orçamento verificados end-to-end (persistência + visibilidade entre workers).
+- `npm test` — 11 testes (2 arquivos): golden path, idempotência, papel bloqueado, rejeição de orçamento, criar/mover oportunidade, pagamentos parcial/total + `finance_entry.paid`, transições de tarefa, equipe/papéis (guardas owner+self).
+- `npm run build` — produção OK (19 rotas).
+- Smoke test runtime (`next start` + db-server): todas as rotas 200, zero console errors; server actions de criar cliente, aprovar orçamento e criar oportunidade verificados end-to-end (persistência + visibilidade entre workers).
 
 ## Bloqueios
 
@@ -49,13 +49,14 @@ Nenhum. Supabase/Vercel/WhatsApp não solicitados (correto).
 
 1. `typedRoutes` desativado (atrito com `redirect()` dinâmico). Reavaliar.
 2. Sem teste automatizado do `pg-driver` + socket server (só verificação manual). Adicionar teste de integração que sobe PGlite+socket.
-3. Editar cliente / editar orçamento (rascunho) / rejeitar orçamento pela UI. `rejectQuote` ainda não existe no domínio.
+3. Editar cliente / editar orçamento (rascunho) pela UI.
 4. Automações: UI de criação/edição de regras (hoje read-only + seed); condições só suportam ops simples.
 5. Communication: inbound/webhook boundary, thread view com histórico, handoff humano.
-6. CRM: criar oportunidade pela UI; atividades/notas.
-7. Usuários & permissões: tela de administração; `role_permissions` ainda não é consultada (matriz é hardcoded).
+6. CRM: atividades/notas na oportunidade e no cliente pela UI.
+7. `role_permissions` ainda não é consultada — a matriz papel×ação é hardcoded em `context.ts` (fonte única; a tabela fica para customização por org na Fase F).
 8. RLS policies (Fase F, com Supabase).
 9. E2E Playwright quando o MCP reconectar.
+10. DX: primeiro `npm run dev` após `rm .data` leva ~35s (migrate+seed no boot do db server); Next dá retry, mas a 1ª request pode falhar antes disso.
 
 ## Comandos
 
