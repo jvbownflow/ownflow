@@ -1,4 +1,4 @@
-// server-only: this module must never be imported by a client component.
+import "server-only";
 import { getDatabase } from "@/core/db";
 import type { Queryable } from "@/core/db";
 import { appendAudit } from "@/core/events";

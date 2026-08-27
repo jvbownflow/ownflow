@@ -105,6 +105,44 @@ export async function seed(): Promise<void> {
       [org.id],
     );
 
+    // A few managerial finance entries (fictional) so the module is demoable.
+    const matCat = (
+      await tx.query<{ id: string }>(
+        "select id from finance_categories where organization_id = $1 and name = 'Materiais'",
+        [org.id],
+      )
+    ).rows[0]!;
+    await tx.query(
+      `insert into finance_entries
+         (organization_id, direction, status, description, category_id, customer_id, amount, paid_amount, due_date, competence_date, created_by_kind)
+       values
+         ($1,'inflow','pending','Serviço avulso — troca de rolamentos', null, $2, 3800, 0, current_date + 12, current_date, 'user'),
+         ($1,'inflow','partially_paid','Contrato mensal — Padaria São João', null, $3, 2400, 1200, current_date + 5, current_date, 'user'),
+         ($1,'outflow','pending','Compra de aço estrutural', $4, null, 15600, 0, current_date + 8, current_date, 'user'),
+         ($1,'outflow','paid','Energia elétrica — galpão', null, null, 2870, 2870, current_date - 3, current_date - 3, 'user')`,
+      [org.id, cust("Metalúrgica Horizonte Ltda"), cust("Padaria São João"), matCat.id],
+    );
+
+    // Standalone operational tasks + an agenda item.
+    await tx.query(
+      `insert into tasks (organization_id, title, status, priority, assignee_user_id, due_at, customer_id, created_by_user_id)
+       values
+         ($1,'Ligar para Construtora Vale Verde sobre visita técnica','todo','high',$2, now() + interval '1 day', $3, $2),
+         ($1,'Enviar proposta revisada à Metalúrgica Horizonte','in_progress','urgent',$2, now() + interval '2 days', $4, $2),
+         ($1,'Fechar OS do mês anterior','todo','normal',$5, now() - interval '1 day', null, $2)`,
+      [
+        org.id, byEmail("bruno.comercial@acme.example"), cust("Construtora Vale Verde"),
+        cust("Metalúrgica Horizonte Ltda"), byEmail("carla.ops@acme.example"),
+      ],
+    );
+    await tx.query(
+      `insert into calendar_events (organization_id, title, description, starts_at, ends_at, owner_user_id, customer_id)
+       values ($1,'Visita técnica — Vale Verde','Levantamento para instalação de estrutura metálica',
+               now() + interval '3 days' + interval '9 hours', now() + interval '3 days' + interval '11 hours',
+               $2, $3)`,
+      [org.id, byEmail("bruno.comercial@acme.example"), cust("Construtora Vale Verde")],
+    );
+
     await tx.query(
       `insert into comm_channels (organization_id, kind, provider, display_name, identity) values
          ($1,'whatsapp','dev','WhatsApp Comercial (dev)','+55 11 90000-0000'),

@@ -1,0 +1,138 @@
+import { beforeAll, describe, expect, it } from "vitest";
+
+process.env.OWNFLOW_DB_DRIVER = "pglite";
+process.env.OWNFLOW_PGLITE_DIR = ":memory:";
+
+import { getDatabase } from "@/core/db";
+import type { ActorContext } from "@/core/context";
+import { runMigrations } from "../scripts/migrate";
+import { seed } from "../scripts/seed";
+import { createCustomer } from "@/modules/customers/service";
+import { createQuote, approveQuote } from "@/modules/sales/quotes.service";
+import { registerPayment, getFinanceEntry, createFinanceEntry } from "@/modules/finance/service";
+import { changeOpportunityStage } from "@/modules/crm/opportunities.service";
+import { createTask, changeTaskStatus } from "@/modules/tasks/service";
+
+let ctx: ActorContext;
+
+beforeAll(async () => {
+  await runMigrations();
+  await seed();
+  const db = getDatabase();
+  const org = (await db.query<{ id: string }>("select id from organizations where slug = 'acme-demo'")).rows[0]!;
+  const member = (
+    await db.query<{ user_id: string; role: ActorContext["role"] }>(
+      "select user_id, role from memberships where organization_id = $1 and role = 'owner'",
+      [org.id],
+    )
+  ).rows[0]!;
+  ctx = { organizationId: org.id, userId: member.user_id, role: member.role, db };
+});
+
+describe("Finance — pagamentos", () => {
+  it("partial then full payment updates status and emits paid event", async () => {
+    const customer = await createCustomer(ctx, { name: "Pagador SA", status: "active" });
+    if (!customer.ok) throw customer.error;
+    const quote = await createQuote(ctx, {
+      customerId: customer.value.id,
+      items: [{ description: "Serviço", quantity: 1, unitPrice: 1000 }],
+    });
+    if (!quote.ok) throw quote.error;
+    await approveQuote(ctx, quote.value.id);
+
+    const db = getDatabase();
+    const entry = (
+      await db.query<{ id: string }>(
+        "select id from finance_entries where source_type = 'quote' and source_id = $1",
+        [quote.value.id],
+      )
+    ).rows[0]!;
+
+    const partial = await registerPayment(ctx, entry.id, { amount: 400 });
+    expect(partial.ok).toBe(true);
+    if (partial.ok) expect(partial.value.status).toBe("partially_paid");
+
+    const over = await registerPayment(ctx, entry.id, { amount: 999 });
+    expect(over.ok).toBe(false);
+
+    const rest = await registerPayment(ctx, entry.id, { amount: 600 });
+    expect(rest.ok).toBe(true);
+    if (rest.ok) expect(rest.value.status).toBe("paid");
+
+    const full = await getFinanceEntry(ctx, entry.id);
+    expect(full?.payments.length).toBe(2);
+
+    const events = await db.query(
+      "select 1 from domain_events where type = 'finance_entry.paid' and entity_id = $1",
+      [entry.id],
+    );
+    expect(events.rows.length).toBe(1);
+  });
+
+  it("manual entry can be created and paid", async () => {
+    const created = await createFinanceEntry(ctx, {
+      direction: "outflow",
+      description: "Compra de materiais",
+      amount: 250,
+      dueDate: "2026-09-30",
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    const paid = await registerPayment(ctx, created.value.id, { amount: 250, method: "PIX" });
+    expect(paid.ok).toBe(true);
+    if (paid.ok) expect(paid.value.status).toBe("paid");
+  });
+});
+
+describe("CRM — transição de estágio", () => {
+  it("moving to won closes the opportunity and emits events", async () => {
+    const db = getDatabase();
+    const opp = (
+      await db.query<{ id: string }>(
+        "select id from opportunities where organization_id = $1 and status = 'open' limit 1",
+        [ctx.organizationId],
+      )
+    ).rows[0]!;
+
+    const moved = await changeOpportunityStage(ctx, opp.id, "won");
+    expect(moved.ok).toBe(true);
+    if (moved.ok) {
+      expect(moved.value.status).toBe("won");
+      expect(moved.value.closed_at).not.toBeNull();
+    }
+
+    const again = await changeOpportunityStage(ctx, opp.id, "negotiation");
+    expect(again.ok).toBe(false);
+
+    const events = await db.query(
+      "select type from domain_events where entity_type = 'opportunity' and entity_id = $1",
+      [opp.id],
+    );
+    const types = events.rows.map((r) => (r as { type: string }).type);
+    expect(types).toContain("opportunity.stage_changed");
+    expect(types).toContain("opportunity.won");
+  });
+});
+
+describe("Tarefas", () => {
+  it("create and walk through valid transitions; rejects invalid ones", async () => {
+    const t = await createTask(ctx, { title: "Revisar contrato", priority: "high" });
+    expect(t.ok).toBe(true);
+    if (!t.ok) return;
+
+    const bad = await changeTaskStatus(ctx, t.value.id, "cancelled");
+    expect(bad.ok).toBe(true); // todo -> cancelled is allowed
+
+    const reopen = await changeTaskStatus(ctx, t.value.id, "todo");
+    expect(reopen.ok).toBe(true);
+
+    const start = await changeTaskStatus(ctx, t.value.id, "in_progress");
+    expect(start.ok).toBe(true);
+    const done = await changeTaskStatus(ctx, t.value.id, "done");
+    expect(done.ok).toBe(true);
+    if (done.ok) expect(done.value.completed_at).not.toBeNull();
+
+    const illegal = await changeTaskStatus(ctx, t.value.id, "cancelled");
+    expect(illegal.ok).toBe(false); // done -> cancelled not allowed
+  });
+});

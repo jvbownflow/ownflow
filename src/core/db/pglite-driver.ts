@@ -1,25 +1,35 @@
-// server-only: this module must never be imported by a client component.
+import "server-only";
 import { mkdirSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import type { Database, Queryable, QueryResult, SqlParam } from "./types";
 
-// PGlite is an embedded Postgres — real Postgres semantics, no Docker, no account.
-// The exact same SQL migrations run here and on Supabase later.
+// In-process PGlite driver. Used by:
+//   * the test suite (OWNFLOW_PGLITE_DIR=":memory:")
+//   * scripts/db-server.ts, which injects its single instance via __setSharedInstance
+//     so migrate/seed operate on the exact instance it then serves over a socket.
+//
+// The running app never uses this driver directly (multiple Next workers would
+// open competing instances) — it talks to the socket server through pg-driver.
 
 let clientPromise: Promise<PGlite> | null = null;
+let sharedInstance: PGlite | null = null;
+
+/** Called by scripts/db-server.ts. */
+export function __setSharedInstance(db: PGlite): void {
+  sharedInstance = db;
+}
 
 function dataDir(): string | undefined {
-  // Explicit ":memory:" -> ephemeral. Unset -> persistent local default.
   const dir = process.env.OWNFLOW_PGLITE_DIR ?? ".data/pglite";
   if (dir === ":memory:") return undefined;
   return isAbsolute(dir) ? dir : resolve(process.cwd(), dir);
 }
 
 function getClient(): Promise<PGlite> {
+  if (sharedInstance) return Promise.resolve(sharedInstance);
   if (!clientPromise) {
     const dir = dataDir();
-    if (process.env.OWNFLOW_DB_DEBUG) console.log(`[pglite] opening ${dir ?? ":memory:"}`);
     if (dir) mkdirSync(dir, { recursive: true });
     clientPromise = PGlite.create(dir ? { dataDir: dir } : {});
   }
@@ -41,12 +51,10 @@ function wrap(conn: Pick<PGlite, "query" | "exec">): Queryable {
 export function createPgliteDatabase(): Database {
   return {
     async query(sql, params) {
-      const client = await getClient();
-      return wrap(client).query(sql, params);
+      return wrap(await getClient()).query(sql, params);
     },
     async exec(sql) {
-      const client = await getClient();
-      await client.exec(sql);
+      await (await getClient()).exec(sql);
     },
     async transaction(fn) {
       const client = await getClient();
@@ -55,8 +63,9 @@ export function createPgliteDatabase(): Database {
   };
 }
 
-/** Flush pending writes and close the embedded database. */
+/** Flush pending writes and close the embedded database (CLI scripts / tests). */
 export async function closePglite(): Promise<void> {
+  if (sharedInstance) return; // owned by db-server
   if (clientPromise) {
     const c = await clientPromise;
     await c.close();

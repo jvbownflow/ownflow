@@ -11,6 +11,7 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": resolve(__dirname, "src"),
+      // Tests run in plain Node; neutralise the `server-only` import marker.
       "server-only": resolve(__dirname, "tests/stubs/server-only.ts"),
     },
   },

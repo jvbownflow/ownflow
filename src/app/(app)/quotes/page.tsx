@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { getActorContext } from "@/core/session";
 import { listQuotes } from "@/modules/sales/quotes.service";
-import { Card, EmptyState, PageHeader, StatusBadge, formatBRL, formatDate } from "@/components/ui";
+import { can } from "@/core/context";
+import { Card, EmptyState, LinkButton, PageHeader, StatusBadge, formatBRL, formatDate } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +15,7 @@ export default async function QuotesPage() {
       <PageHeader
         title="Orçamentos"
         description="Aprovar um orçamento dispara a operação: serviço, tarefa, recebível e comunicação."
+        action={can(ctx.role, "create") ? <LinkButton href="/quotes/new">Novo orçamento</LinkButton> : undefined}
       />
       <Card>
         {quotes.length === 0 ? (

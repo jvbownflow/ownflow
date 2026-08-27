@@ -4,54 +4,63 @@ _Registro enxuto para continuidade entre sessões. Não é diário._
 
 ## Fase atual
 
-**Fase B — Golden Path** funcional. Iniciando Fase C (expansão do Core).
+**Fase C — Expansão do Core**, em andamento. Golden Path (Fase B) sólido e operável pela UI.
 
 ## Stack / decisões estruturais
 
-- **Next.js 15 (App Router) + React 19 + TypeScript strict + Tailwind v4.**
-- **Modular monolith.** `src/core` (kernel) + `src/modules/<domínio>`. Sem microservices.
-- **Data layer abstraído** (`src/core/db`): driver **PGlite** (Postgres embarcado, sem Docker/conta) para dev; driver `supabase` reservado para Fase F. Mesmas migrations SQL (`supabase/migrations/*.sql`) valem para os dois.
-- **Isolamento organizacional desde o dia 1**: toda tabela de negócio tem `organization_id`. Topologia multi-tenant ainda NÃO decidida; a fronteira já é obrigatória. RLS será adicionada com o driver Supabase.
-- **Autorização real server-side** já (`src/core/context.ts` — matriz papel×ação). **Autenticação** é stub de dev (`src/core/session.ts`, cookie `ownflow_dev_user`) até Fase F (Supabase Auth).
-- **Automation Engine**: outbox `domain_events` gravado na mesma transação da mudança de estado; dispatcher assíncrono (`src/modules/automation`); execução idempotente por `unique(rule_id, domain_event_id)` em `automation_runs`. Trigger → Conditions → Actions, regras como dados (JSONB).
-- **Communication Engine** provider-agnostic (`src/modules/communication`). `devProvider` marca toda mensagem como `simulated`. WhatsApp Cloud = provider futuro, sem `if channel === "whatsapp"` no domínio.
-- Financeiro = **gerencial/operacional** (não fiscal). Indicadores do dashboard são **derivados** das tabelas fonte, nunca armazenados.
+- **Next.js 15 (App Router) + React 19 + TS strict + Tailwind v4.** Monólito modular: `src/core` (kernel) + `src/modules/<domínio>`.
+- **Banco: sempre via protocolo wire Postgres (`pg`).**
+  - Dev: `scripts/db-server.ts` sobe **uma** instância PGlite (Postgres embarcado, sem Docker) e a expõe via `PGLiteSocketServer` em `127.0.0.1:5432`. Necessário porque o `next start` roda vários workers — cada um abriria sua própria PGlite sobre o mesmo diretório (não suportado, causava divergência silenciosa entre escrita e leitura).
+  - `npm run dev` = `concurrently` [db-server, next dev]. db-server aplica migrations + seed no boot.
+  - Testes: driver `pglite` in-process (`OWNFLOW_PGLITE_DIR=:memory:`).
+  - Fase F: trocar `OWNFLOW_DATABASE_URL` pela string do Supabase — nada mais muda.
+- **`server-only`** restaurado nos módulos server. Scripts usam `tsx --conditions=react-server` (resolve o marcador para módulo vazio, como o Next em RSC). Vitest usa alias stub.
+- Isolamento organizacional: `organization_id` em toda tabela. Multi-tenant topology indefinida. RLS → Fase F.
+- Autorização real server-side (`src/core/context.ts`, matriz papel×ação). Autenticação = stub dev (`src/core/session.ts`, cookie `ownflow_dev_user`) até Supabase Auth (Fase F).
+- **Automation Engine**: outbox `domain_events` na mesma transação; dispatcher assíncrono; idempotente por `unique(rule_id, domain_event_id)`. Trigger→Conditions→Actions, regras como dados.
+- **Communication Engine** provider-agnostic; `devProvider` marca msg como `simulated`.
+- Financeiro = gerencial/operacional. Indicadores derivados das tabelas fonte.
 
 ## Funcional
 
-- Migrations + seed reproduzíveis: `npm run db:seed` / `npm run db:reset`.
-- **Golden Path end-to-end**: criar cliente → criar orçamento → **aprovar orçamento** → automação cria ordem de serviço + tarefa + recebível + comunicação (simulada) → tudo rastreável até o orçamento de origem; auditoria e timeline do cliente registram os eventos.
-- UI (shell + páginas, SSR): Painel, Clientes (+detalhe agregado), Comercial (pipeline), Orçamentos (+detalhe com aprovação e "operação gerada"), Serviços (+detalhe), Tarefas, Agenda (view unificada tarefas+eventos), Financeiro, Conversas, Automações (regras + execuções).
-- Design system sóbrio/denso em `src/app/globals.css` + `src/components/ui.tsx`. Light/dark.
+- **Golden Path E2E pela UI**: aprovar orçamento → OS + tarefa + recebível + comunicação simulada, rastreável até a origem. Verificado via POST real de server action (create customer + approve quote).
+- **Escrita pela UI** (server actions + `useActionState`, validação, redirect, revalidate):
+  - Criar cliente (`/customers/new`).
+  - Criar orçamento com itens dinâmicos e total ao vivo (`/quotes/new`).
+  - Criar lançamento financeiro (`/finance/new`); **registrar pagamento** com recálculo de status e evento `finance_entry.paid` (`/finance/[id]`).
+  - Criar tarefa (`/tasks/new`); mudar status da tarefa (transições validadas) inline na lista.
+  - Mover oportunidade no pipeline (`/opportunities`) como ação de domínio → eventos `opportunity.stage_changed` / `opportunity.won` / `opportunity.lost`.
+- Primitivos de formulário compartilhados: `src/components/form.tsx`.
+- Seed demo mais rico: orçamento pronto para aprovar, lançamentos financeiros, tarefas e evento de agenda (tudo fictício).
 
 ## Validações realizadas
 
 - `npm run typecheck` — limpo.
-- `npm run lint` (`next lint`) — limpo.
-- `npm test` — 4 testes (`tests/golden-path.test.ts`): fluxo completo, idempotência de re-aprovação, papel `viewer` bloqueado, cálculo de total.
-- `npm run build` — produção OK (14 rotas).
-- Smoke test runtime: todas as 10 rotas principais + detalhes respondem 200 com dados do seed.
+- `npm run lint` — limpo.
+- `npm test` — 8 testes (2 arquivos): golden path, idempotência, papel bloqueado, pagamentos parcial/total + `finance_entry.paid`, transição de estágio, transições de tarefa.
+- `npm run build` — produção OK (18 rotas).
+- Smoke test runtime (`next start` + db-server): todas as rotas 200, zero console errors; server actions de criar cliente e aprovar orçamento verificados end-to-end (persistência + visibilidade entre workers).
 
 ## Bloqueios
 
-Nenhum. Supabase/Vercel/WhatsApp **não** solicitados (correto para a fase).
+Nenhum. Supabase/Vercel/WhatsApp não solicitados (correto).
 
 ## Débitos conhecidos / próximas prioridades
 
-1. **Formulários de escrita na UI**: criar cliente, criar/editar orçamento, adicionar itens, registrar pagamento, criar tarefa/evento — hoje só o "Aprovar orçamento" escreve pela UI. Services de domínio já existem para clientes e orçamentos.
-2. Guard `server-only` foi removido temporariamente (conflito com tsx nos scripts); reintroduzir via alias de bundler ou subpath import.
-3. CRM: transições de estágio como ações de domínio + emissão de eventos (hoje só orçamento emite).
-4. Financeiro: ação `registrar pagamento` (tabela `finance_payments` já existe) + recalculo de status.
-5. Automações: UI de criação/edição de regras (hoje read-only + seed).
-6. Communication: inbound/webhook boundary, handoff humano, thread view.
-7. Testes de integração para dashboard/finance e para o Communication Engine.
-8. RLS policies (junto com driver Supabase, Fase F).
-9. E2E Playwright quando o MCP reconectar (fluxo de aprovação pela UI).
+1. `typedRoutes` desativado (atrito com `redirect()` dinâmico). Reavaliar.
+2. Sem teste automatizado do `pg-driver` + socket server (só verificação manual). Adicionar teste de integração que sobe PGlite+socket.
+3. Editar cliente / editar orçamento (rascunho) / rejeitar orçamento pela UI. `rejectQuote` ainda não existe no domínio.
+4. Automações: UI de criação/edição de regras (hoje read-only + seed); condições só suportam ops simples.
+5. Communication: inbound/webhook boundary, thread view com histórico, handoff humano.
+6. CRM: criar oportunidade pela UI; atividades/notas.
+7. Usuários & permissões: tela de administração; `role_permissions` ainda não é consultada (matriz é hardcoded).
+8. RLS policies (Fase F, com Supabase).
+9. E2E Playwright quando o MCP reconectar.
 
 ## Comandos
 
 ```
-npm run db:reset     # recria .data/pglite + seed demo (org "acme-demo")
-npm run dev          # localhost:3000
+npm run dev                       # db-server (:5432) + next dev, concorrentes
+npm run db:reset                  # requer db-server no ar: drop schema + migrate + seed
 npm run typecheck && npm run lint && npm test && npm run build
 ```

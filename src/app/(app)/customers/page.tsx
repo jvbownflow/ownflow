@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { getActorContext } from "@/core/session";
 import { listCustomers } from "@/modules/customers/service";
-import { Card, EmptyState, PageHeader, StatusBadge, formatDate } from "@/components/ui";
+import { can } from "@/core/context";
+import { Card, EmptyState, LinkButton, PageHeader, StatusBadge, formatDate } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +12,11 @@ export default async function CustomersPage() {
 
   return (
     <>
-      <PageHeader title="Clientes" description="Entidade central da operação." />
+      <PageHeader
+        title="Clientes"
+        description="Entidade central da operação."
+        action={can(ctx.role, "create") ? <LinkButton href="/customers/new">Novo cliente</LinkButton> : undefined}
+      />
       <Card>
         {customers.length === 0 ? (
           <EmptyState title="Nenhum cliente cadastrado" />

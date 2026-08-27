@@ -1,16 +1,17 @@
-/** Drops the local PGlite data directory and re-seeds. Dev only. */
-import { rm } from "node:fs/promises";
-import { join } from "node:path";
+/**
+ * Wipes and rebuilds the dev database. Requires the db server (npm run dev:db)
+ * to be running — it connects over the wire, drops the public schema, then
+ * re-applies migrations and demo seed.
+ */
+import { getDatabase, closeDatabase } from "../src/core/db/index";
+import { runMigrations } from "./migrate";
 import { seed } from "./seed";
-import { closeDatabase } from "../src/core/db/index";
-
-const dir = process.env.OWNFLOW_PGLITE_DIR ?? ".data/pglite";
 
 async function reset(): Promise<void> {
-  if (dir && dir !== ":memory:") {
-    await rm(join(process.cwd(), dir), { recursive: true, force: true });
-    console.log(`Removed ${dir}`);
-  }
+  const db = getDatabase();
+  await db.exec("drop schema if exists public cascade; create schema public;");
+  console.log("Dropped and recreated schema public.");
+  await runMigrations();
   await seed();
 }
 

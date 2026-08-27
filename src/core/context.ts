@@ -1,4 +1,4 @@
-// server-only: this module must never be imported by a client component.
+import "server-only";
 import type { Database } from "./db";
 
 /**

@@ -1,13 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { getActorContext } from "@/core/session";
 import { approveQuote, createQuote } from "@/modules/sales/quotes.service";
+import { toFormError } from "../_actions";
+import type { FormActionState } from "@/components/form";
 
-export interface ActionState {
-  error?: string;
-  ok?: boolean;
-}
+export type ActionState = FormActionState;
 
 export async function approveQuoteAction(
   _prev: ActionState,
@@ -45,17 +45,18 @@ export async function createQuoteAction(
     .filter((it) => it.description && it.quantity > 0);
 
   if (!customerId) return { error: "Selecione um cliente." };
-  if (!items.length) return { error: "Adicione ao menos um item válido." };
+  if (!items.length) return { error: "Adicione ao menos um item válido (descrição e quantidade)." };
 
   const result = await createQuote(ctx, {
     customerId,
+    opportunityId: String(formData.get("opportunityId") ?? "") || null,
     discountAmount: Number(formData.get("discount") ?? 0),
     validUntil: String(formData.get("validUntil") ?? "") || null,
     notes: String(formData.get("notes") ?? "") || null,
     items,
   });
-  if (!result.ok) return { error: result.error.message };
+  if (!result.ok) return toFormError(result.error);
 
   revalidatePath("/quotes");
-  return { ok: true };
+  redirect(`/quotes/${result.value.id}`);
 }

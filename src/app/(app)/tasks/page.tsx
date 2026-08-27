@@ -1,13 +1,18 @@
 import { getActorContext } from "@/core/session";
-import { Card, EmptyState, PageHeader, StatusBadge, formatDate } from "@/components/ui";
+import { can } from "@/core/context";
+import { Card, EmptyState, LinkButton, PageHeader, StatusBadge, formatDate } from "@/components/ui";
+import { TaskStatusControl } from "./task-status-control";
+
+type TaskStatus = "todo" | "in_progress" | "done" | "cancelled";
 
 export const dynamic = "force-dynamic";
 
 export default async function TasksPage() {
   const ctx = await getActorContext();
+  const canUpdate = can(ctx.role, "update");
   const rows = (
     await ctx.db.query<{
-      id: string; title: string; status: string; priority: string; due_at: string | null;
+      id: string; title: string; status: TaskStatus; priority: string; due_at: string | null;
       assignee: string | null; customer_name: string | null; work_order_number: string | null;
     }>(
       `select t.id, t.title, t.status, t.priority, t.due_at,
@@ -24,7 +29,11 @@ export default async function TasksPage() {
 
   return (
     <>
-      <PageHeader title="Tarefas" description="Vinculadas a clientes, orçamentos e serviços." />
+      <PageHeader
+        title="Tarefas"
+        description="Vinculadas a clientes, orçamentos e serviços."
+        action={can(ctx.role, "create") ? <LinkButton href="/tasks/new">Nova tarefa</LinkButton> : undefined}
+      />
       <Card>
         {rows.length === 0 ? <EmptyState title="Nenhuma tarefa" /> : (
           <table className="w-full text-sm">
@@ -36,6 +45,7 @@ export default async function TasksPage() {
                 <th className="px-4 py-2 font-medium">Vínculo</th>
                 <th className="px-4 py-2 font-medium">Prazo</th>
                 <th className="px-4 py-2 font-medium">Status</th>
+                {canUpdate ? <th className="px-4 py-2 font-medium">Ações</th> : null}
               </tr>
             </thead>
             <tbody>
@@ -49,6 +59,11 @@ export default async function TasksPage() {
                     <td className="px-4 py-2 text-ink-muted">{t.work_order_number ?? t.customer_name ?? "—"}</td>
                     <td className={`px-4 py-2 ${overdue ? "text-critical" : "text-ink-muted"}`}>{formatDate(t.due_at)}</td>
                     <td className="px-4 py-2"><StatusBadge status={t.status} /></td>
+                    {canUpdate ? (
+                      <td className="px-4 py-2">
+                        <TaskStatusControl taskId={t.id} status={t.status} />
+                      </td>
+                    ) : null}
                   </tr>
                 );
               })}

@@ -1,4 +1,4 @@
-// server-only: this module must never be imported by a client component.
+import "server-only";
 import type { ActorContext } from "@/core/context";
 import { can } from "@/core/context";
 import { DomainError, err, ok, type Result } from "@/core/result";

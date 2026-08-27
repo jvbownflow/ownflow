@@ -1,5 +1,7 @@
+import Link from "next/link";
 import { getActorContext } from "@/core/session";
-import { Card, EmptyState, PageHeader, StatusBadge, formatBRL, formatDate } from "@/components/ui";
+import { can } from "@/core/context";
+import { Card, EmptyState, LinkButton, PageHeader, StatusBadge, formatBRL, formatDate } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +34,11 @@ export default async function FinancePage() {
 
   return (
     <>
-      <PageHeader title="Financeiro" description="Gerencial / operacional — não fiscal, não contábil." />
+      <PageHeader
+        title="Financeiro"
+        description="Gerencial / operacional — não fiscal, não contábil."
+        action={can(ctx.role, "create") ? <LinkButton href="/finance/new">Novo lançamento</LinkButton> : undefined}
+      />
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
         <Card className="px-4 py-3"><div className="text-xs text-ink-muted">A receber</div><div className="text-lg font-semibold text-positive mt-1">{formatBRL(t.inflow_pending)}</div></Card>
         <Card className="px-4 py-3"><div className="text-xs text-ink-muted">A pagar</div><div className="text-lg font-semibold text-critical mt-1">{formatBRL(t.outflow_pending)}</div></Card>
@@ -56,7 +62,11 @@ export default async function FinancePage() {
             <tbody>
               {entries.rows.map((e) => (
                 <tr key={e.id} className="border-b border-border last:border-0">
-                  <td className="px-4 py-2 text-ink">{e.description}</td>
+                  <td className="px-4 py-2">
+                    <Link href={`/finance/${e.id}`} className="text-brand hover:underline font-medium">
+                      {e.description}
+                    </Link>
+                  </td>
                   <td className="px-4 py-2 text-ink-muted">{e.customer_name ?? "—"}</td>
                   <td className="px-4 py-2 text-ink-subtle text-xs">{e.source_type ?? "manual"}</td>
                   <td className="px-4 py-2 text-ink-muted">{formatDate(e.due_date)}</td>

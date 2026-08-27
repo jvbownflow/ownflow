@@ -1,4 +1,4 @@
-// server-only: this module must never be imported by a client component.
+import "server-only";
 import { cookies } from "next/headers";
 import { getDatabase } from "./db";
 import type { ActorContext, Role } from "./context";

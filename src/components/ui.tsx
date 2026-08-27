@@ -1,4 +1,28 @@
 import type { ReactNode } from "react";
+import Link from "next/link";
+
+export function LinkButton({
+  href,
+  children,
+  variant = "primary",
+}: {
+  href: string;
+  children: ReactNode;
+  variant?: "primary" | "secondary";
+}) {
+  const cls =
+    variant === "primary"
+      ? "bg-brand text-white hover:bg-brand-ink"
+      : "border border-border-strong text-ink hover:bg-surface-muted";
+  return (
+    <Link
+      href={href}
+      className={`inline-flex items-center rounded-sm px-3 py-1.5 text-sm font-medium ${cls}`}
+    >
+      {children}
+    </Link>
+  );
+}
 
 export function PageHeader({ title, description, action }: { title: string; description?: string; action?: ReactNode }) {
   return (

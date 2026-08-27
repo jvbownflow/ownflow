@@ -4,9 +4,14 @@ Detalhes vivos de estado em [`BUILD_STATE.md`](./BUILD_STATE.md). Regras de trab
 
 ## Camadas
 
+O app fala com o banco sempre via protocolo wire Postgres (`pg`). Em dev,
+`scripts/db-server.ts` sobe uma única instância PGlite e a serve em `:5432`
+(vários workers do Next não podem compartilhar uma PGlite em processo). Em
+produção (Fase F), `OWNFLOW_DATABASE_URL` aponta para o Supabase.
+
 ```
 src/
-  core/            Kernel: db (driver abstrato), context (autorização), session (auth dev),
+  core/            Kernel: db (pg-driver + pglite-driver), context (autorização), session (auth dev),
                    events (outbox + auditoria), result (Result<T> explícito)
   modules/<x>/     Domínio + casos de uso + acesso a dados de um contexto
     customers/     service.ts
