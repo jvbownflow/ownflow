@@ -14,6 +14,7 @@ import { registerPayment, getFinanceEntry, createFinanceEntry } from "@/modules/
 import { changeOpportunityStage } from "@/modules/crm/opportunities.service";
 import { createTask, changeTaskStatus } from "@/modules/tasks/service";
 import { inviteMember, changeMemberRole, setMemberActive, listMembers } from "@/modules/identity/service";
+import { createRule, setRuleEnabled, listRules } from "@/modules/automation/rules.service";
 
 let ctx: ActorContext;
 
@@ -197,6 +198,66 @@ describe("Identidade — equipe e papéis", () => {
 
     const members = await listMembers(ctx);
     expect(members.some((m) => m.email === "diego.testador@acme.example")).toBe(true);
+  });
+});
+
+describe("Automações — configuração e disparo entidade-agnóstico", () => {
+  it("a rule created for opportunity.won fires a task on that trigger", async () => {
+    const rule = await createRule(ctx, {
+      name: "Oportunidade ganha → tarefa de kickoff",
+      triggerEvent: "opportunity.won",
+      actions: [{ type: "create_task", params: { title: "Agendar kickoff", priority: "high", dueInDays: 2 } }],
+    });
+    expect(rule.ok).toBe(true);
+    if (!rule.ok) return;
+
+    const customer = await createCustomer(ctx, { name: "Kickoff Cliente", status: "active" });
+    if (!customer.ok) throw customer.error;
+    const opp = await createOpportunity(ctx, {
+      customerId: customer.value.id,
+      title: "Projeto grande",
+      estimatedValue: 90000,
+    });
+    if (!opp.ok) throw opp.error;
+
+    const won = await changeOpportunityStage(ctx, opp.value.id, "won");
+    expect(won.ok).toBe(true);
+
+    const db = getDatabase();
+    const tasks = await db.query<{ title: string }>(
+      "select title from tasks where organization_id = $1 and customer_id = $2",
+      [ctx.organizationId, customer.value.id],
+    );
+    expect(tasks.rows.some((t) => t.title === "Agendar kickoff")).toBe(true);
+  });
+
+  it("disabled rule does not fire", async () => {
+    const rule = await createRule(ctx, {
+      name: "Regra desligada",
+      triggerEvent: "quote.approved",
+      isEnabled: false,
+      actions: [{ type: "create_task", params: { title: "Não deveria existir", priority: "low", dueInDays: 1 } }],
+    });
+    if (!rule.ok) throw rule.error;
+    await setRuleEnabled(ctx, rule.value.id, false);
+
+    const customer = await createCustomer(ctx, { name: "Desligada Cliente", status: "active" });
+    if (!customer.ok) throw customer.error;
+    const quote = await createQuote(ctx, {
+      customerId: customer.value.id,
+      items: [{ description: "x", quantity: 1, unitPrice: 100 }],
+    });
+    if (!quote.ok) throw quote.error;
+    await approveQuote(ctx, quote.value.id);
+
+    const db = getDatabase();
+    const bad = await db.query("select 1 from tasks where organization_id = $1 and title = 'Não deveria existir'", [
+      ctx.organizationId,
+    ]);
+    expect(bad.rows.length).toBe(0);
+
+    const rules = await listRules(ctx);
+    expect(rules.some((r) => r.name === "Regra desligada" && !r.is_enabled)).toBe(true);
   });
 });
 

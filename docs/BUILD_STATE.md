@@ -24,12 +24,15 @@ _Registro enxuto para continuidade entre sessões. Não é diário._
 ## Funcional
 
 - **Golden Path E2E pela UI**: aprovar orçamento → OS + tarefa + recebível + comunicação simulada, rastreável até a origem. Verificado via POST real de server action (create customer + approve quote).
-- **Escrita pela UI** (server actions + `useActionState`, validação, redirect, revalidate):
-  - Criar cliente (`/customers/new`).
-  - Criar orçamento com itens dinâmicos e total ao vivo (`/quotes/new`).
-  - Criar lançamento financeiro (`/finance/new`); **registrar pagamento** com recálculo de status e evento `finance_entry.paid` (`/finance/[id]`).
-  - Criar tarefa (`/tasks/new`); mudar status da tarefa (transições validadas) inline na lista.
-  - Mover oportunidade no pipeline (`/opportunities`) como ação de domínio → eventos `opportunity.stage_changed` / `opportunity.won` / `opportunity.lost`.
+- **Escrita pela UI** (server actions + `useActionState`, validação zod, redirect, revalidate):
+  - Cliente: criar (`/customers/new`).
+  - Orçamento: criar com itens dinâmicos + total ao vivo (`/quotes/new`); aprovar/rejeitar com motivo (`/quotes/[id]`).
+  - Oportunidade: criar (`/opportunities/new`); mover no pipeline (`/opportunities`) → eventos `opportunity.stage_changed` / `.won` / `.lost`.
+  - Financeiro: criar lançamento (`/finance/new`); registrar pagamento com recálculo de status + evento `finance_entry.paid` (`/finance/[id]`).
+  - Tarefa: criar (`/tasks/new`); mudar status (transições validadas) inline.
+  - Usuários (`/users`): adicionar membro, alterar papel, ativar/desativar (guarda owner + self, requer `manage`).
+  - Automações (`/automations/new`): criar regra (gatilho + ações parametrizadas), ativar/desativar.
+- **Automation actions entidade-agnósticas**: `resolveSubject()` normaliza cliente/valor/referência a partir de quote, opportunity ou finance_entry — a mesma ação serve vários gatilhos. Condições ainda sem UI (regra dispara sempre).
 - Primitivos de formulário compartilhados: `src/components/form.tsx`.
 - Seed demo mais rico: orçamento pronto para aprovar, lançamentos financeiros, tarefas e evento de agenda (tudo fictício).
 
@@ -37,9 +40,9 @@ _Registro enxuto para continuidade entre sessões. Não é diário._
 
 - `npm run typecheck` — limpo.
 - `npm run lint` — limpo.
-- `npm test` — 11 testes (2 arquivos): golden path, idempotência, papel bloqueado, rejeição de orçamento, criar/mover oportunidade, pagamentos parcial/total + `finance_entry.paid`, transições de tarefa, equipe/papéis (guardas owner+self).
-- `npm run build` — produção OK (19 rotas).
-- Smoke test runtime (`next start` + db-server): todas as rotas 200, zero console errors; server actions de criar cliente, aprovar orçamento e criar oportunidade verificados end-to-end (persistência + visibilidade entre workers).
+- `npm test` — 13 testes (2 arquivos): golden path, idempotência, papel bloqueado, rejeição de orçamento, criar/mover oportunidade, pagamentos parcial/total + `finance_entry.paid`, transições de tarefa, equipe/papéis (guardas owner+self), automação entidade-agnóstica dispara em `opportunity.won`, regra desativada não dispara.
+- `npm run build` — produção OK (21 rotas).
+- Smoke test runtime (`next start` + db-server): rotas 200, zero console errors; server actions de criar cliente, aprovar orçamento, criar oportunidade e criar automação verificados end-to-end.
 
 ## Bloqueios
 
@@ -50,7 +53,7 @@ Nenhum. Supabase/Vercel/WhatsApp não solicitados (correto).
 1. `typedRoutes` desativado (atrito com `redirect()` dinâmico). Reavaliar.
 2. Sem teste automatizado do `pg-driver` + socket server (só verificação manual). Adicionar teste de integração que sobe PGlite+socket.
 3. Editar cliente / editar orçamento (rascunho) pela UI.
-4. Automações: UI de criação/edição de regras (hoje read-only + seed); condições só suportam ops simples.
+4. Automações: editar regra existente (só criar/toggle hoje); UI de condições (Trigger→**Conditions**→Actions) — o motor já avalia `conditions` mas não há tela.
 5. Communication: inbound/webhook boundary, thread view com histórico, handoff humano.
 6. CRM: atividades/notas na oportunidade e no cliente pela UI.
 7. `role_permissions` ainda não é consultada — a matriz papel×ação é hardcoded em `context.ts` (fonte única; a tabela fica para customização por org na Fase F).

@@ -1,48 +1,38 @@
 import { getActorContext } from "@/core/session";
-import { Card, EmptyState, PageHeader, StatusBadge, formatDate } from "@/components/ui";
+import { can } from "@/core/context";
+import { listRules, listRuns } from "@/modules/automation/rules.service";
+import { Card, EmptyState, LinkButton, PageHeader, StatusBadge, formatDate } from "@/components/ui";
+import { RuleToggle } from "./rule-toggle";
 
 export const dynamic = "force-dynamic";
 
 export default async function AutomationsPage() {
   const ctx = await getActorContext();
-
-  const rules = (
-    await ctx.db.query<{
-      id: string; name: string; description: string | null; is_enabled: boolean;
-      trigger_event: string; actions: { type: string }[];
-    }>(
-      "select id, name, description, is_enabled, trigger_event, actions from automation_rules where organization_id = $1 order by created_at asc",
-      [ctx.organizationId],
-    )
-  ).rows;
-
-  const runs = (
-    await ctx.db.query<{
-      id: string; status: string; error: string | null; created_at: string; rule_name: string; event_type: string;
-    }>(
-      `select r.id, r.status, r.error, r.created_at, ar.name as rule_name, de.type as event_type
-         from automation_runs r
-         join automation_rules ar on ar.id = r.rule_id
-         join domain_events de on de.id = r.domain_event_id
-        where r.organization_id = $1
-        order by r.created_at desc limit 25`,
-      [ctx.organizationId],
-    )
-  ).rows;
+  const canManage = can(ctx.role, "manage");
+  const [rules, runs] = await Promise.all([listRules(ctx), listRuns(ctx)]);
 
   return (
     <>
-      <PageHeader title="Automações" description="Gatilho → Condições → Ações. Execução rastreável e idempotente." />
+      <PageHeader
+        title="Automações"
+        description="Gatilho → Condições → Ações. Execução rastreável e idempotente."
+        action={canManage ? <LinkButton href="/automations/new">Nova automação</LinkButton> : undefined}
+      />
 
       <h2 className="text-sm font-semibold text-ink mb-2">Regras</h2>
       <Card className="mb-8">
-        {rules.length === 0 ? <EmptyState title="Nenhuma regra configurada" /> : (
+        {rules.length === 0 ? (
+          <EmptyState title="Nenhuma regra configurada" hint={canManage ? "Crie a primeira automação." : undefined} />
+        ) : (
           <ul className="divide-y divide-border">
             {rules.map((r) => (
               <li key={r.id} className="px-4 py-3">
                 <div className="flex items-center justify-between gap-3">
                   <span className="font-medium text-ink">{r.name}</span>
-                  <StatusBadge status={r.is_enabled ? "sent" : "cancelled"} />
+                  <div className="flex items-center gap-2">
+                    <StatusBadge status={r.is_enabled ? "sent" : "cancelled"} />
+                    {canManage ? <RuleToggle ruleId={r.id} enabled={r.is_enabled} /> : null}
+                  </div>
                 </div>
                 {r.description ? <p className="text-sm text-ink-muted mt-1">{r.description}</p> : null}
                 <p className="text-xs text-ink-subtle mt-1.5">
@@ -58,7 +48,9 @@ export default async function AutomationsPage() {
 
       <h2 className="text-sm font-semibold text-ink mb-2">Execuções recentes</h2>
       <Card>
-        {runs.length === 0 ? <EmptyState title="Nenhuma execução ainda" hint="Aprove um orçamento para acionar a automação." /> : (
+        {runs.length === 0 ? (
+          <EmptyState title="Nenhuma execução ainda" hint="Aprove um orçamento para acionar a automação." />
+        ) : (
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-ink-muted border-b border-border">
