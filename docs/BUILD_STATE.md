@@ -25,7 +25,7 @@ _Registro enxuto para continuidade entre sessões. Não é diário._
 
 - **Golden Path E2E pela UI**: aprovar orçamento → OS + tarefa + recebível + comunicação simulada, rastreável até a origem. Verificado via POST real de server action (create customer + approve quote).
 - **Escrita pela UI** (server actions + `useActionState`, validação zod, redirect, revalidate):
-  - Cliente: criar (`/customers/new`).
+  - Cliente: criar (`/customers/new`); editar (`/customers/[id]/edit`); registrar notas na timeline.
   - Orçamento: criar com itens dinâmicos + total ao vivo (`/quotes/new`); aprovar/rejeitar com motivo (`/quotes/[id]`).
   - Oportunidade: criar (`/opportunities/new`); mover no pipeline (`/opportunities`) → eventos `opportunity.stage_changed` / `.won` / `.lost`.
   - Financeiro: criar lançamento (`/finance/new`); registrar pagamento com recálculo de status + evento `finance_entry.paid` (`/finance/[id]`).
@@ -52,7 +52,7 @@ Nenhum. Supabase/Vercel/WhatsApp não solicitados (correto).
 
 1. `typedRoutes` desativado (atrito com `redirect()` dinâmico). Reavaliar.
 2. Sem teste automatizado do `pg-driver` + socket server (só verificação manual). Adicionar teste de integração que sobe PGlite+socket.
-3. Editar cliente / editar orçamento (rascunho) pela UI.
+3. Editar orçamento (rascunho: itens/desconto/validade) pela UI. Editar cliente ✔.
 4. Automações: editar regra existente (só criar/toggle hoje); UI de condições (Trigger→**Conditions**→Actions) — o motor já avalia `conditions` mas não há tela.
 5. Communication: inbound/webhook boundary, thread view com histórico, handoff humano.
 6. CRM: atividades/notas na oportunidade e no cliente pela UI.

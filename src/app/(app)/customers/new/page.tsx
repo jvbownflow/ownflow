@@ -1,8 +1,8 @@
+import { redirect } from "next/navigation";
 import { getActorContext } from "@/core/session";
 import { can } from "@/core/context";
 import { PageHeader } from "@/components/ui";
-import { CustomerForm } from "./customer-form";
-import { redirect } from "next/navigation";
+import { CustomerForm } from "../customer-form";
 
 export const dynamic = "force-dynamic";
 

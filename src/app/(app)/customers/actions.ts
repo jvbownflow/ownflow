@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getActorContext } from "@/core/session";
-import { createCustomer } from "@/modules/customers/service";
+import { addActivity, createCustomer, updateCustomer } from "@/modules/customers/service";
 import { toFormError } from "../_actions";
 import type { FormActionState } from "@/components/form";
 
@@ -23,4 +23,37 @@ export async function createCustomerAction(
 
   revalidatePath("/customers");
   redirect(`/customers/${result.value.id}`);
+}
+
+export async function updateCustomerAction(
+  _prev: FormActionState,
+  formData: FormData,
+): Promise<FormActionState> {
+  const ctx = await getActorContext();
+  const id = String(formData.get("id") ?? "");
+  const result = await updateCustomer(ctx, id, {
+    name: formData.get("name"),
+    kind: formData.get("kind"),
+    status: formData.get("status"),
+    email: formData.get("email"),
+    phone: formData.get("phone"),
+  });
+  if (!result.ok) return toFormError(result.error);
+
+  revalidatePath(`/customers/${id}`);
+  revalidatePath("/customers");
+  redirect(`/customers/${id}`);
+}
+
+export async function addCustomerNoteAction(
+  _prev: FormActionState,
+  formData: FormData,
+): Promise<FormActionState> {
+  const ctx = await getActorContext();
+  const customerId = String(formData.get("customerId") ?? "");
+  const result = await addActivity(ctx, { content: formData.get("content"), customerId });
+  if (!result.ok) return { error: result.error.message };
+
+  revalidatePath(`/customers/${customerId}`);
+  return { ok: true };
 }

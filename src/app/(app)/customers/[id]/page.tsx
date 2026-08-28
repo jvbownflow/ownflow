@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getActorContext } from "@/core/session";
+import { can } from "@/core/context";
 import { getCustomer } from "@/modules/customers/service";
-import { Card, PageHeader, StatusBadge, formatBRL, formatDate } from "@/components/ui";
+import { Card, LinkButton, PageHeader, StatusBadge, formatBRL, formatDate } from "@/components/ui";
+import { NoteForm } from "./note-form";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +14,7 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
   const customer = await getCustomer(ctx, id);
   if (!customer) notFound();
 
-  const [contacts, opps, quotes, workOrders, tasks, finance, timeline] = await Promise.all([
+  const [contacts, opps, quotes, workOrders, tasks, finance, timeline, noteRows] = await Promise.all([
     ctx.db.query<{ id: string; name: string; role_title: string | null; email: string | null; phone: string | null }>(
       "select id, name, role_title, email, phone from contacts where organization_id = $1 and customer_id = $2 order by is_primary desc",
       [ctx.organizationId, id],
@@ -41,6 +43,13 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
       "select id, summary, created_at, actor_kind from audit_events where organization_id = $1 and entity_id = $2 order by created_at desc limit 20",
       [ctx.organizationId, id],
     ),
+    ctx.db.query<{ id: string; content: string; created_at: string; author: string | null }>(
+      `select a.id, a.content, a.created_at, u.full_name as author
+         from activities a left join users u on u.id = a.actor_user_id
+        where a.organization_id = $1 and a.customer_id = $2
+        order by a.created_at desc limit 30`,
+      [ctx.organizationId, id],
+    ),
   ]);
 
   return (
@@ -48,7 +57,16 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
       <PageHeader
         title={customer.name}
         description={customer.email ?? customer.phone ?? undefined}
-        action={<StatusBadge status={customer.status} />}
+        action={
+          <div className="flex items-center gap-2">
+            <StatusBadge status={customer.status} />
+            {can(ctx.role, "update") ? (
+              <LinkButton href={`/customers/${id}/edit`} variant="secondary">
+                Editar
+              </LinkButton>
+            ) : null}
+          </div>
+        }
       />
       <div className="grid md:grid-cols-2 gap-4">
         <Section title="Contatos">
@@ -82,6 +100,25 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
           ))}
         </Section>
       </div>
+
+      <h2 className="text-sm font-semibold text-ink mt-8 mb-2">Notas</h2>
+      <Card>
+        {can(ctx.role, "create") ? <NoteForm customerId={id} /> : null}
+        {noteRows.rows.length === 0 ? (
+          <Muted>Sem notas.</Muted>
+        ) : (
+          <ul className="divide-y divide-border">
+            {noteRows.rows.map((n) => (
+              <li key={n.id} className="px-4 py-2.5 text-sm">
+                <p className="text-ink whitespace-pre-wrap">{n.content}</p>
+                <p className="text-xs text-ink-subtle mt-1">
+                  {n.author ?? "—"} · {formatDate(n.created_at)}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
 
       <h2 className="text-sm font-semibold text-ink mt-8 mb-2">Linha do tempo</h2>
       <Card>

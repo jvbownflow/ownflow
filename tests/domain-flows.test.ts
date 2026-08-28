@@ -7,7 +7,7 @@ import { getDatabase } from "@/core/db";
 import type { ActorContext } from "@/core/context";
 import { runMigrations } from "../scripts/migrate";
 import { seed } from "../scripts/seed";
-import { createCustomer } from "@/modules/customers/service";
+import { createCustomer, updateCustomer, addActivity } from "@/modules/customers/service";
 import { createQuote, approveQuote, rejectQuote } from "@/modules/sales/quotes.service";
 import { createOpportunity } from "@/modules/crm/opportunities.service";
 import { registerPayment, getFinanceEntry, createFinanceEntry } from "@/modules/finance/service";
@@ -85,6 +85,42 @@ describe("Finance — pagamentos", () => {
     const paid = await registerPayment(ctx, created.value.id, { amount: 250, method: "PIX" });
     expect(paid.ok).toBe(true);
     if (paid.ok) expect(paid.value.status).toBe("paid");
+  });
+});
+
+describe("Clientes — edição e notas", () => {
+  it("updates a customer and adds a timeline note", async () => {
+    const c = await createCustomer(ctx, { name: "Antigo Nome", status: "lead" });
+    if (!c.ok) throw c.error;
+
+    const updated = await updateCustomer(ctx, c.value.id, {
+      name: "Nome Novo Ltda",
+      kind: "company",
+      status: "active",
+      email: "contato@novo.example",
+      phone: "",
+    });
+    expect(updated.ok).toBe(true);
+    if (updated.ok) {
+      expect(updated.value.name).toBe("Nome Novo Ltda");
+      expect(updated.value.status).toBe("active");
+    }
+
+    const note = await addActivity(ctx, { content: "Cliente pediu retorno na semana que vem.", customerId: c.value.id });
+    expect(note.ok).toBe(true);
+
+    const db = getDatabase();
+    const rows = await db.query<{ content: string }>(
+      "select content from activities where organization_id = $1 and customer_id = $2 and kind = 'note'",
+      [ctx.organizationId, c.value.id],
+    );
+    expect(rows.rows.some((r) => r.content.includes("retorno na semana"))).toBe(true);
+
+    const viewer: typeof ctx = { ...ctx, role: "viewer" };
+    const denied = await updateCustomer(viewer, c.value.id, {
+      name: "x", kind: "company", status: "active", email: "", phone: "",
+    });
+    expect(denied.ok).toBe(false);
   });
 });
 
