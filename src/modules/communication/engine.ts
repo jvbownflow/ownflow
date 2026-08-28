@@ -91,6 +91,9 @@ export async function sendCommunication(
         : [input.organizationId, channel.id, input.customerId],
     )
   ).rows[0];
+  if (!conversation && input.conversationId) {
+    throw new Error("Conversa não encontrada.");
+  }
   if (!conversation) {
     conversation = (
       await tx.query<{ id: string }>(

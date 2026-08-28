@@ -337,6 +337,9 @@ describe("Communication — thread manual", () => {
 
     const empty = await sendManualMessage(ctx, conv!.id, { body: "   " });
     expect(empty.ok).toBe(false);
+
+    const bogus = await sendManualMessage(ctx, "00000000-0000-0000-0000-000000000000", { body: "oi" });
+    expect(bogus.ok).toBe(false);
   });
 });
 
