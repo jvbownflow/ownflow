@@ -6,6 +6,8 @@ export interface SendCommunicationInput {
   organizationId: string;
   customerId: string | null;
   channelKind: string;
+  /** Reply into this exact conversation instead of resolving one by channel+customer. */
+  conversationId?: string;
   templateKey?: string;
   body?: string;
   variables?: Record<string, string>;
@@ -78,11 +80,15 @@ export async function sendCommunication(
 
   let conversation = (
     await tx.query<{ id: string }>(
-      `select id from comm_conversations
-        where organization_id = $1 and channel_id = $2
-          and ($3::uuid is null or customer_id = $3)
-        order by created_at desc limit 1`,
-      [input.organizationId, channel.id, input.customerId],
+      input.conversationId
+        ? `select id from comm_conversations where organization_id = $1 and id = $2`
+        : `select id from comm_conversations
+             where organization_id = $1 and channel_id = $2
+               and ($3::uuid is null or customer_id = $3)
+             order by created_at desc limit 1`,
+      input.conversationId
+        ? [input.organizationId, input.conversationId]
+        : [input.organizationId, channel.id, input.customerId],
     )
   ).rows[0];
   if (!conversation) {

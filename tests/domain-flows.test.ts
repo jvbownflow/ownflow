@@ -15,6 +15,7 @@ import { changeOpportunityStage } from "@/modules/crm/opportunities.service";
 import { createTask, changeTaskStatus } from "@/modules/tasks/service";
 import { inviteMember, changeMemberRole, setMemberActive, listMembers } from "@/modules/identity/service";
 import { createRule, setRuleEnabled, listRules } from "@/modules/automation/rules.service";
+import { getConversation, sendManualMessage, listConversations } from "@/modules/communication/service";
 
 let ctx: ActorContext;
 
@@ -258,6 +259,48 @@ describe("Automações — configuração e disparo entidade-agnóstico", () => 
 
     const rules = await listRules(ctx);
     expect(rules.some((r) => r.name === "Regra desligada" && !r.is_enabled)).toBe(true);
+  });
+});
+
+describe("Communication — thread manual", () => {
+  it("automation opens a conversation; a manual reply lands in the same thread", async () => {
+    const customer = await createCustomer(ctx, { name: "Conversa Cliente", status: "active" });
+    if (!customer.ok) throw customer.error;
+    const db = getDatabase();
+    await db.query(
+      `insert into contacts (organization_id, customer_id, name, phone, is_primary)
+       values ($1,$2,'Contato',' +55 11 90000-1111', true)`,
+      [ctx.organizationId, customer.value.id],
+    );
+    const quote = await createQuote(ctx, {
+      customerId: customer.value.id,
+      items: [{ description: "Serviço", quantity: 1, unitPrice: 800 }],
+    });
+    if (!quote.ok) throw quote.error;
+    await approveQuote(ctx, quote.value.id); // seed rule sends the automated message
+
+    const convs = await listConversations(ctx);
+    const conv = convs.find((c) => c.customer_id === customer.value.id);
+    expect(conv).toBeTruthy();
+
+    const before = await getConversation(ctx, conv!.id);
+    const countBefore = before!.messages.length;
+    expect(countBefore).toBeGreaterThanOrEqual(1);
+    expect(before!.messages[0]!.source_type).toBe("automation");
+
+    const sent = await sendManualMessage(ctx, conv!.id, { body: "Podemos agendar a visita para terça?" });
+    expect(sent.ok).toBe(true);
+    if (sent.ok) expect(sent.value.simulated).toBe(true);
+
+    const after = await getConversation(ctx, conv!.id);
+    expect(after!.messages.length).toBe(countBefore + 1);
+    const last = after!.messages[after!.messages.length - 1]!;
+    expect(last.direction).toBe("outbound");
+    expect(last.source_type).toBe("manual");
+    expect(last.sender_name).toBeTruthy();
+
+    const empty = await sendManualMessage(ctx, conv!.id, { body: "   " });
+    expect(empty.ok).toBe(false);
   });
 });
 
