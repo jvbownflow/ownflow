@@ -26,7 +26,7 @@ _Registro enxuto para continuidade entre sessões. Não é diário._
 - **Golden Path E2E pela UI**: aprovar orçamento → OS + tarefa + recebível + comunicação simulada, rastreável até a origem. Verificado via POST real de server action (create customer + approve quote).
 - **Escrita pela UI** (server actions + `useActionState`, validação zod, redirect, revalidate):
   - Cliente: criar (`/customers/new`); editar (`/customers/[id]/edit`); registrar notas na timeline.
-  - Orçamento: criar com itens dinâmicos + total ao vivo (`/quotes/new`); aprovar/rejeitar com motivo (`/quotes/[id]`).
+  - Orçamento: criar com itens dinâmicos + total ao vivo (`/quotes/new`); revisar rascunho (`/quotes/[id]/edit`, só `draft`); aprovar/rejeitar com motivo (`/quotes/[id]`).
   - Oportunidade: criar (`/opportunities/new`); mover no pipeline (`/opportunities`) → eventos `opportunity.stage_changed` / `.won` / `.lost`.
   - Financeiro: criar lançamento (`/finance/new`); registrar pagamento com recálculo de status + evento `finance_entry.paid` (`/finance/[id]`).
   - Tarefa: criar (`/tasks/new`); mudar status (transições validadas) inline.
@@ -40,8 +40,8 @@ _Registro enxuto para continuidade entre sessões. Não é diário._
 
 - `npm run typecheck` — limpo.
 - `npm run lint` — limpo.
-- `npm test` — 13 testes (2 arquivos): golden path, idempotência, papel bloqueado, rejeição de orçamento, criar/mover oportunidade, pagamentos parcial/total + `finance_entry.paid`, transições de tarefa, equipe/papéis (guardas owner+self), automação entidade-agnóstica dispara em `opportunity.won`, regra desativada não dispara.
-- `npm run build` — produção OK (21 rotas).
+- `npm test` — 16 testes (2 arquivos): golden path, idempotência, papel bloqueado, editar cliente + notas, revisar rascunho de orçamento, rejeição de orçamento, criar/mover oportunidade, pagamentos parcial/total + `finance_entry.paid`, transições de tarefa, equipe/papéis (guardas owner+self), automação entidade-agnóstica em `opportunity.won`, regra desativada inerte, thread de conversa (automação + resposta manual).
+- `npm run build` — produção OK (25 rotas).
 - Smoke test runtime (`next start` + db-server): rotas 200, zero console errors; server actions de criar cliente, aprovar orçamento, criar oportunidade e criar automação verificados end-to-end.
 
 ## Bloqueios
@@ -52,7 +52,7 @@ Nenhum. Supabase/Vercel/WhatsApp não solicitados (correto).
 
 1. `typedRoutes` desativado (atrito com `redirect()` dinâmico). Reavaliar.
 2. Sem teste automatizado do `pg-driver` + socket server (só verificação manual). Adicionar teste de integração que sobe PGlite+socket.
-3. Editar orçamento (rascunho: itens/desconto/validade) pela UI. Editar cliente ✔.
+3. ✔ Editar cliente e revisar rascunho de orçamento. Falta: editar contatos do cliente; converter oportunidade → orçamento em um clique.
 4. Automações: editar regra existente (só criar/toggle hoje); UI de condições (Trigger→**Conditions**→Actions) — o motor já avalia `conditions` mas não há tela.
 5. Communication: inbound/webhook boundary, thread view com histórico, handoff humano.
 6. CRM: atividades/notas na oportunidade e no cliente pela UI.

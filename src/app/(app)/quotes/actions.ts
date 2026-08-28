@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getActorContext } from "@/core/session";
-import { approveQuote, createQuote, rejectQuote } from "@/modules/sales/quotes.service";
+import { approveQuote, createQuote, rejectQuote, updateQuoteDraft } from "@/modules/sales/quotes.service";
 import { toFormError } from "../_actions";
 import type { FormActionState } from "@/components/form";
 
@@ -75,4 +75,40 @@ export async function createQuoteAction(
 
   revalidatePath("/quotes");
   redirect(`/quotes/${result.value.id}`);
+}
+
+function parseItems(formData: FormData) {
+  const descriptions = formData.getAll("item_description").map(String);
+  const quantities = formData.getAll("item_quantity").map((v) => Number(v));
+  const prices = formData.getAll("item_price").map((v) => Number(v));
+  return descriptions
+    .map((description, i) => ({
+      description: description.trim(),
+      quantity: quantities[i] ?? 0,
+      unitPrice: prices[i] ?? 0,
+    }))
+    .filter((it) => it.description && it.quantity > 0);
+}
+
+export async function updateQuoteAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const ctx = await getActorContext();
+  const quoteId = String(formData.get("quoteId") ?? "");
+  const items = parseItems(formData);
+  if (!quoteId) return { error: "Orçamento inválido." };
+  if (!items.length) return { error: "Adicione ao menos um item válido." };
+
+  const result = await updateQuoteDraft(ctx, quoteId, {
+    discountAmount: Number(formData.get("discount") ?? 0),
+    validUntil: String(formData.get("validUntil") ?? "") || null,
+    notes: String(formData.get("notes") ?? "") || null,
+    items,
+  });
+  if (!result.ok) return toFormError(result.error);
+
+  revalidatePath(`/quotes/${quoteId}`);
+  revalidatePath("/quotes");
+  redirect(`/quotes/${quoteId}`);
 }

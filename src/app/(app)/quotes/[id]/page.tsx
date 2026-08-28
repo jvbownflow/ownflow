@@ -42,13 +42,26 @@ export default async function QuoteDetailPage({ params }: { params: Promise<{ id
   ]);
 
   const canApprove = can(ctx.role, "approve") && ["draft", "sent"].includes(quote.status);
+  const canEdit = can(ctx.role, "update") && quote.status === "draft";
 
   return (
     <>
       <PageHeader
         title={`Orçamento ${quote.number}`}
         description={`Cliente: ${quote.customer_name}`}
-        action={canApprove ? <DecisionControls quoteId={quote.id} /> : <StatusBadge status={quote.status} />}
+        action={
+          <div className="flex items-center gap-2">
+            {canEdit ? (
+              <Link
+                href={`/quotes/${quote.id}/edit`}
+                className="inline-flex items-center rounded-sm border border-border-strong px-3 py-1.5 text-sm font-medium text-ink hover:bg-surface-muted"
+              >
+                Editar
+              </Link>
+            ) : null}
+            {canApprove ? <DecisionControls quoteId={quote.id} /> : <StatusBadge status={quote.status} />}
+          </div>
+        }
       />
 
       <Card className="mb-6">

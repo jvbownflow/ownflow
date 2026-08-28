@@ -17,6 +17,7 @@ export interface Quote {
   discount_amount: string;
   currency: string;
   valid_until: string | null;
+  notes: string | null;
   decided_at: string | null;
   created_at: string;
 }
@@ -35,7 +36,7 @@ export async function listQuotes(ctx: ActorContext): Promise<Quote[]> {
     await ctx.db.query<Quote>(
       `select q.id, q.number, q.customer_id, c.name as customer_name, q.opportunity_id,
               q.status, q.total_amount, q.subtotal_amount, q.discount_amount, q.currency,
-              q.valid_until, q.decided_at, q.created_at
+              q.valid_until, q.notes, q.decided_at, q.created_at
          from quotes q
          join customers c on c.id = q.customer_id
         where q.organization_id = $1
@@ -53,7 +54,7 @@ export async function getQuote(
     await ctx.db.query<Quote>(
       `select q.id, q.number, q.customer_id, c.name as customer_name, q.opportunity_id,
               q.status, q.total_amount, q.subtotal_amount, q.discount_amount, q.currency,
-              q.valid_until, q.decided_at, q.created_at
+              q.valid_until, q.notes, q.decided_at, q.created_at
          from quotes q join customers c on c.id = q.customer_id
         where q.organization_id = $1 and q.id = $2`,
       [ctx.organizationId, id],
@@ -121,7 +122,7 @@ export async function createQuote(
             discount_amount, subtotal_amount, total_amount, notes, valid_until)
          values ($1,$2,$3,$4,'draft',$5,$6,$7,$8,$9,$10)
          returning id, number, customer_id, opportunity_id, status, total_amount,
-                   subtotal_amount, discount_amount, currency, valid_until, decided_at, created_at`,
+                   subtotal_amount, discount_amount, currency, valid_until, notes, decided_at, created_at`,
         [
           ctx.organizationId, number, input.customerId, input.opportunityId ?? null, ctx.userId,
           discount, subtotal, total, input.notes ?? null, input.validUntil ?? null,
@@ -151,6 +152,82 @@ export async function createQuote(
   });
 }
 
+interface UpdateQuoteInput {
+  validUntil?: string | null;
+  notes?: string | null;
+  discountAmount?: number;
+  items: { description: string; quantity: number; unitPrice: number }[];
+}
+
+/** Revise a draft quote (items, discount, validity). Only drafts are editable. */
+export async function updateQuoteDraft(
+  ctx: ActorContext,
+  quoteId: string,
+  input: UpdateQuoteInput,
+): Promise<Result<Quote>> {
+  if (!can(ctx.role, "update")) {
+    return err(new DomainError("forbidden", "Sem permissão para editar orçamentos."));
+  }
+  if (!input.items.length) {
+    return err(new DomainError("validation", "Um orçamento precisa de ao menos um item."));
+  }
+  const discount = Math.max(0, input.discountAmount ?? 0);
+  const subtotal = input.items.reduce((s, it) => s + it.quantity * it.unitPrice, 0);
+  if (discount > subtotal) {
+    return err(new DomainError("validation", "Desconto não pode exceder o subtotal."));
+  }
+  const total = subtotal - discount;
+
+  return ctx.db.transaction(async (tx) => {
+    const current = (
+      await tx.query<{ status: Quote["status"]; number: string }>(
+        "select status, number from quotes where id = $1 and organization_id = $2 for update",
+        [quoteId, ctx.organizationId],
+      )
+    ).rows[0];
+    if (!current) return err(new DomainError("not_found", "Orçamento não encontrado."));
+    if (current.status !== "draft") {
+      return err(new DomainError("invalid_state", `Somente rascunhos podem ser editados (status: ${current.status}).`));
+    }
+
+    const quote = (
+      await tx.query<Quote>(
+        `update quotes
+            set discount_amount = $3, subtotal_amount = $4, total_amount = $5,
+                notes = $6, valid_until = $7
+          where id = $1 and organization_id = $2
+          returning id, number, customer_id, opportunity_id, status, total_amount,
+                    subtotal_amount, discount_amount, currency, valid_until, notes, decided_at, created_at`,
+        [quoteId, ctx.organizationId, discount, subtotal, total, input.notes ?? null, input.validUntil ?? null],
+      )
+    ).rows[0]!;
+
+    await tx.query("delete from quote_items where quote_id = $1 and organization_id = $2", [
+      quoteId,
+      ctx.organizationId,
+    ]);
+    let pos = 0;
+    for (const it of input.items) {
+      await tx.query(
+        `insert into quote_items
+           (organization_id, quote_id, position, description, quantity, unit_price, line_total)
+         values ($1,$2,$3,$4,$5,$6,$7)`,
+        [ctx.organizationId, quoteId, pos++, it.description, it.quantity, it.unitPrice, it.quantity * it.unitPrice],
+      );
+    }
+
+    await appendAudit(tx, {
+      organizationId: ctx.organizationId,
+      actorUserId: ctx.userId,
+      entityType: "quote",
+      entityId: quoteId,
+      action: "updated",
+      summary: `Orçamento ${quote.number} revisado.`,
+    });
+    return ok(quote);
+  });
+}
+
 const APPROVABLE: Quote["status"][] = ["draft", "sent"];
 
 /**
@@ -167,7 +244,7 @@ export async function approveQuote(ctx: ActorContext, quoteId: string): Promise<
     const current = (
       await tx.query<Quote>(
         `select id, number, customer_id, opportunity_id, status, total_amount, subtotal_amount,
-                discount_amount, currency, valid_until, decided_at, created_at
+                discount_amount, currency, valid_until, notes, decided_at, created_at
            from quotes where id = $1 and organization_id = $2 for update`,
         [quoteId, ctx.organizationId],
       )
@@ -185,7 +262,7 @@ export async function approveQuote(ctx: ActorContext, quoteId: string): Promise<
             set status = 'approved', decided_at = now(), decided_by_user_id = $3
           where id = $1 and organization_id = $2
           returning id, number, customer_id, opportunity_id, status, total_amount, subtotal_amount,
-                    discount_amount, currency, valid_until, decided_at, created_at`,
+                    discount_amount, currency, valid_until, notes, decided_at, created_at`,
         [quoteId, ctx.organizationId, ctx.userId],
       )
     ).rows[0]!;
@@ -242,7 +319,7 @@ export async function rejectQuote(
     const current = (
       await tx.query<Quote>(
         `select id, number, customer_id, opportunity_id, status, total_amount, subtotal_amount,
-                discount_amount, currency, valid_until, decided_at, created_at
+                discount_amount, currency, valid_until, notes, decided_at, created_at
            from quotes where id = $1 and organization_id = $2 for update`,
         [quoteId, ctx.organizationId],
       )
@@ -260,7 +337,7 @@ export async function rejectQuote(
             set status = 'rejected', decided_at = now(), decided_by_user_id = $3, rejection_reason = $4
           where id = $1 and organization_id = $2
           returning id, number, customer_id, opportunity_id, status, total_amount, subtotal_amount,
-                    discount_amount, currency, valid_until, decided_at, created_at`,
+                    discount_amount, currency, valid_until, notes, decided_at, created_at`,
         [quoteId, ctx.organizationId, ctx.userId, reason ?? null],
       )
     ).rows[0]!;

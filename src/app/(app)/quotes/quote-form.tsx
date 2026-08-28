@@ -2,7 +2,7 @@
 
 import { useActionState, useState } from "react";
 import Link from "next/link";
-import { createQuoteAction } from "../actions";
+import { createQuoteAction, updateQuoteAction } from "./actions";
 import { Field, FormError, Input, Select, SubmitButton, Textarea, emptyFormState } from "@/components/form";
 import { formatBRL } from "@/components/ui";
 
@@ -14,45 +14,68 @@ interface Line {
 }
 
 let seq = 0;
-const newLine = (): Line => ({ key: seq++, description: "", quantity: "1", price: "0" });
+const newLine = (init?: Partial<Line>): Line => ({
+  key: seq++,
+  description: init?.description ?? "",
+  quantity: init?.quantity ?? "1",
+  price: init?.price ?? "0",
+});
+
+export interface QuoteEditValues {
+  id: string;
+  customerName: string;
+  validUntil: string | null;
+  notes: string | null;
+  discountAmount: string;
+  items: { description: string; quantity: string; unitPrice: string }[];
+}
 
 export function QuoteForm({
   customers,
+  quote,
 }: {
-  customers: { id: string; name: string }[];
+  customers?: { id: string; name: string }[];
+  quote?: QuoteEditValues;
 }) {
-  const [state, action] = useActionState(createQuoteAction, emptyFormState);
-  const [lines, setLines] = useState<Line[]>([newLine()]);
-  const [discount, setDiscount] = useState("0");
+  const editing = !!quote;
+  const [state, action] = useActionState(editing ? updateQuoteAction : createQuoteAction, emptyFormState);
+  const [lines, setLines] = useState<Line[]>(
+    quote
+      ? quote.items.map((it) => newLine({ description: it.description, quantity: it.quantity, price: it.unitPrice }))
+      : [newLine()],
+  );
+  const [discount, setDiscount] = useState(quote?.discountAmount ?? "0");
 
   const update = (key: number, patch: Partial<Line>) =>
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
 
-  const subtotal = lines.reduce(
-    (s, l) => s + (Number(l.quantity) || 0) * (Number(l.price) || 0),
-    0,
-  );
+  const subtotal = lines.reduce((s, l) => s + (Number(l.quantity) || 0) * (Number(l.price) || 0), 0);
   const total = Math.max(0, subtotal - (Number(discount) || 0));
 
   return (
     <form action={action} className="max-w-2xl space-y-5">
       <FormError state={state} />
+      {editing ? <input type="hidden" name="quoteId" value={quote.id} /> : null}
 
       <div className="grid grid-cols-2 gap-3">
         <Field label="Cliente" htmlFor="customerId" error={state.fieldErrors?.customerId}>
-          <Select id="customerId" name="customerId" required defaultValue="">
-            <option value="" disabled>
-              Selecione…
-            </option>
-            {customers.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
+          {editing ? (
+            <Input value={quote.customerName} disabled />
+          ) : (
+            <Select id="customerId" name="customerId" required defaultValue="">
+              <option value="" disabled>
+                Selecione…
               </option>
-            ))}
-          </Select>
+              {(customers ?? []).map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </Select>
+          )}
         </Field>
         <Field label="Validade" htmlFor="validUntil">
-          <Input id="validUntil" name="validUntil" type="date" />
+          <Input id="validUntil" name="validUntil" type="date" defaultValue={quote?.validUntil ?? ""} />
         </Field>
       </div>
 
@@ -129,12 +152,12 @@ export function QuoteForm({
       </div>
 
       <Field label="Observações" htmlFor="notes">
-        <Textarea id="notes" name="notes" placeholder="Condições, prazos, escopo…" />
+        <Textarea id="notes" name="notes" placeholder="Condições, prazos, escopo…" defaultValue={quote?.notes ?? ""} />
       </Field>
 
       <div className="flex items-center gap-3 pt-1">
-        <SubmitButton pendingLabel="Criando…">Criar orçamento</SubmitButton>
-        <Link href="/quotes" className="text-sm text-ink-muted hover:text-ink">
+        <SubmitButton pendingLabel="Salvando…">{editing ? "Salvar revisão" : "Criar orçamento"}</SubmitButton>
+        <Link href={editing ? `/quotes/${quote.id}` : "/quotes"} className="text-sm text-ink-muted hover:text-ink">
           Cancelar
         </Link>
       </div>

@@ -8,7 +8,7 @@ import type { ActorContext } from "@/core/context";
 import { runMigrations } from "../scripts/migrate";
 import { seed } from "../scripts/seed";
 import { createCustomer, updateCustomer, addActivity } from "@/modules/customers/service";
-import { createQuote, approveQuote, rejectQuote } from "@/modules/sales/quotes.service";
+import { createQuote, approveQuote, rejectQuote, updateQuoteDraft, getQuote } from "@/modules/sales/quotes.service";
 import { createOpportunity } from "@/modules/crm/opportunities.service";
 import { registerPayment, getFinanceEntry, createFinanceEntry } from "@/modules/finance/service";
 import { changeOpportunityStage } from "@/modules/crm/opportunities.service";
@@ -121,6 +121,37 @@ describe("Clientes — edição e notas", () => {
       name: "x", kind: "company", status: "active", email: "", phone: "",
     });
     expect(denied.ok).toBe(false);
+  });
+});
+
+describe("Sales — revisar rascunho", () => {
+  it("edits a draft's items/discount; blocks editing once approved", async () => {
+    const customer = await createCustomer(ctx, { name: "Revisão Cliente", status: "active" });
+    if (!customer.ok) throw customer.error;
+    const quote = await createQuote(ctx, {
+      customerId: customer.value.id,
+      items: [{ description: "Item A", quantity: 1, unitPrice: 1000 }],
+    });
+    if (!quote.ok) throw quote.error;
+
+    const revised = await updateQuoteDraft(ctx, quote.value.id, {
+      discountAmount: 100,
+      items: [
+        { description: "Item A revisado", quantity: 2, unitPrice: 1000 },
+        { description: "Item B", quantity: 1, unitPrice: 500 },
+      ],
+    });
+    expect(revised.ok).toBe(true);
+    if (revised.ok) expect(revised.value.total_amount).toBe("2400.00");
+
+    const after = await getQuote(ctx, quote.value.id);
+    expect(after!.items.length).toBe(2);
+
+    await approveQuote(ctx, quote.value.id);
+    const late = await updateQuoteDraft(ctx, quote.value.id, {
+      items: [{ description: "x", quantity: 1, unitPrice: 1 }],
+    });
+    expect(late.ok).toBe(false);
   });
 });
 
