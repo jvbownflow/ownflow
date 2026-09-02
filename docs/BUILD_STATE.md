@@ -12,7 +12,7 @@ _Registro enxuto para continuidade entre sessões. Não é diário._
 - **Banco: sempre via protocolo wire Postgres (`pg`).**
   - Dev: `scripts/db-server.ts` sobe **uma** instância PGlite (Postgres embarcado, sem Docker) e a expõe via `PGLiteSocketServer` em `127.0.0.1:5432`. Necessário porque o `next start` roda vários workers — cada um abriria sua própria PGlite sobre o mesmo diretório (não suportado, causava divergência silenciosa entre escrita e leitura).
   - `npm run dev` = `concurrently` [db-server, next dev]. db-server aplica migrations + seed no boot.
-  - Testes: driver `pglite` in-process (`OWNFLOW_PGLITE_DIR=:memory:`).
+  - Testes: driver `pglite` in-process (`OWNFLOW_PGLITE_DIR=:memory:`). `tests/pg-driver-socket.test.ts` cobre à parte o caminho real (`pg` sobre `PGLiteSocketServer` em porta efêmera): migrations, query e rollback de transação pelo protocolo wire.
   - Fase F: trocar `OWNFLOW_DATABASE_URL` pela string do Supabase — nada mais muda.
 - **`server-only`** restaurado nos módulos server. Scripts usam `tsx --conditions=react-server` (resolve o marcador para módulo vazio, como o Next em RSC). Vitest usa alias stub.
 - Isolamento organizacional: `organization_id` em toda tabela. Multi-tenant topology indefinida. RLS → Fase F.
@@ -43,7 +43,7 @@ _Registro enxuto para continuidade entre sessões. Não é diário._
 
 - `npm run typecheck` — limpo.
 - `npm run lint` — limpo.
-- `npm test` — 20 testes (2 arquivos): golden path, idempotência, papel bloqueado, editar cliente + notas, contatos (CRUD + contato principal exclusivo + guarda de papel), revisar rascunho de orçamento, rejeição de orçamento, criar/mover oportunidade, nota na oportunidade, conversão oportunidade→orçamento, pagamentos parcial/total + `finance_entry.paid`, transições de tarefa, equipe/papéis (guardas owner+self), automação entidade-agnóstica em `opportunity.won`, regra desativada inerte, editar regra + condição bloqueando disparo, thread de conversa (automação + resposta manual).
+- `npm test` — 21 testes (3 arquivos): golden path, idempotência, papel bloqueado, editar cliente + notas, contatos (CRUD + contato principal exclusivo + guarda de papel), revisar rascunho de orçamento, rejeição de orçamento, criar/mover oportunidade, nota na oportunidade, conversão oportunidade→orçamento, pagamentos parcial/total + `finance_entry.paid`, transições de tarefa, equipe/papéis (guardas owner+self), automação entidade-agnóstica em `opportunity.won`, regra desativada inerte, editar regra + condição bloqueando disparo, thread de conversa (automação + resposta manual), driver `pg` + socket server (migrations/query/rollback pelo protocolo wire).
 - `npm run build` — produção OK (27 rotas, incl. `/automations/[id]/edit`, `/opportunities/[id]`).
 - Smoke test runtime (`npm run dev`, banco zerado): `/customers`, `/opportunities`, `/opportunities/[id]`, `/quotes`, `/automations` 200; página do cliente renderiza contatos existentes e formulário de contato; página da oportunidade renderiza orçamentos vinculados e formulário de nota; `/quotes/new?opportunityId=…` pré-preenche cliente e item a partir da oportunidade; `/automations/[id]/edit` carrega nome/gatilho/UI de condições da regra existente.
 
@@ -54,7 +54,7 @@ Nenhum. Supabase/Vercel/WhatsApp não solicitados (correto).
 ## Débitos conhecidos / próximas prioridades
 
 1. `typedRoutes` desativado (atrito com `redirect()` dinâmico). Reavaliar.
-2. Sem teste automatizado do `pg-driver` + socket server (só verificação manual). Adicionar teste de integração que sobe PGlite+socket.
+2. ✔ Teste de integração do `pg-driver` + socket server (`tests/pg-driver-socket.test.ts`).
 3. ✔ Editar cliente, revisar rascunho de orçamento, editar contatos do cliente, converter oportunidade → orçamento em um clique.
 4. ✔ Automações: editar regra existente + UI de condições (Trigger→**Conditions**→Actions).
 5. Communication: inbound/webhook boundary, thread view com histórico, handoff humano.
