@@ -30,19 +30,31 @@ export interface QuoteEditValues {
   items: { description: string; quantity: string; unitPrice: string }[];
 }
 
+export interface OpportunitySource {
+  id: string;
+  title: string;
+  customer_id: string;
+  customer_name: string;
+  estimated_value: string;
+}
+
 export function QuoteForm({
   customers,
   quote,
+  fromOpportunity,
 }: {
   customers?: { id: string; name: string }[];
   quote?: QuoteEditValues;
+  fromOpportunity?: OpportunitySource;
 }) {
   const editing = !!quote;
   const [state, action] = useActionState(editing ? updateQuoteAction : createQuoteAction, emptyFormState);
   const [lines, setLines] = useState<Line[]>(
     quote
       ? quote.items.map((it) => newLine({ description: it.description, quantity: it.quantity, price: it.unitPrice }))
-      : [newLine()],
+      : fromOpportunity
+        ? [newLine({ description: fromOpportunity.title, price: fromOpportunity.estimated_value })]
+        : [newLine()],
   );
   const [discount, setDiscount] = useState(quote?.discountAmount ?? "0");
 
@@ -56,11 +68,17 @@ export function QuoteForm({
     <form action={action} className="max-w-2xl space-y-5">
       <FormError state={state} />
       {editing ? <input type="hidden" name="quoteId" value={quote.id} /> : null}
+      {fromOpportunity ? <input type="hidden" name="opportunityId" value={fromOpportunity.id} /> : null}
 
       <div className="grid grid-cols-2 gap-3">
         <Field label="Cliente" htmlFor="customerId" error={state.fieldErrors?.customerId}>
           {editing ? (
             <Input value={quote.customerName} disabled />
+          ) : fromOpportunity ? (
+            <>
+              <Input value={fromOpportunity.customer_name} disabled />
+              <input type="hidden" name="customerId" value={fromOpportunity.customer_id} />
+            </>
           ) : (
             <Select id="customerId" name="customerId" required defaultValue="">
               <option value="" disabled>

@@ -3,7 +3,14 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getActorContext } from "@/core/session";
-import { addActivity, createCustomer, updateCustomer } from "@/modules/customers/service";
+import {
+  addActivity,
+  createContact,
+  createCustomer,
+  deleteContact,
+  updateContact,
+  updateCustomer,
+} from "@/modules/customers/service";
 import { toFormError } from "../_actions";
 import type { FormActionState } from "@/components/form";
 
@@ -43,6 +50,59 @@ export async function updateCustomerAction(
   revalidatePath(`/customers/${id}`);
   revalidatePath("/customers");
   redirect(`/customers/${id}`);
+}
+
+export async function createContactAction(
+  _prev: FormActionState,
+  formData: FormData,
+): Promise<FormActionState> {
+  const ctx = await getActorContext();
+  const customerId = String(formData.get("customerId") ?? "");
+  const result = await createContact(ctx, customerId, {
+    name: formData.get("name"),
+    roleTitle: formData.get("roleTitle") || undefined,
+    email: formData.get("email"),
+    phone: formData.get("phone"),
+    isPrimary: formData.get("isPrimary") === "on",
+  });
+  if (!result.ok) return toFormError(result.error);
+
+  revalidatePath(`/customers/${customerId}`);
+  return { ok: true };
+}
+
+export async function updateContactAction(
+  _prev: FormActionState,
+  formData: FormData,
+): Promise<FormActionState> {
+  const ctx = await getActorContext();
+  const contactId = String(formData.get("contactId") ?? "");
+  const customerId = String(formData.get("customerId") ?? "");
+  const result = await updateContact(ctx, contactId, {
+    name: formData.get("name"),
+    roleTitle: formData.get("roleTitle") || undefined,
+    email: formData.get("email"),
+    phone: formData.get("phone"),
+    isPrimary: formData.get("isPrimary") === "on",
+  });
+  if (!result.ok) return toFormError(result.error);
+
+  revalidatePath(`/customers/${customerId}`);
+  return { ok: true };
+}
+
+export async function deleteContactAction(
+  _prev: FormActionState,
+  formData: FormData,
+): Promise<FormActionState> {
+  const ctx = await getActorContext();
+  const contactId = String(formData.get("contactId") ?? "");
+  const customerId = String(formData.get("customerId") ?? "");
+  const result = await deleteContact(ctx, contactId);
+  if (!result.ok) return { error: result.error.message };
+
+  revalidatePath(`/customers/${customerId}`);
+  return { ok: true };
 }
 
 export async function addCustomerNoteAction(

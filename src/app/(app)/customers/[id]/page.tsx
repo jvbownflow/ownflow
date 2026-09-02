@@ -2,9 +2,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getActorContext } from "@/core/session";
 import { can } from "@/core/context";
-import { getCustomer } from "@/modules/customers/service";
+import { getCustomer, listContacts } from "@/modules/customers/service";
 import { Card, LinkButton, PageHeader, StatusBadge, formatBRL, formatDate } from "@/components/ui";
 import { NoteForm } from "./note-form";
+import { ContactsSection } from "./contacts-section";
 
 export const dynamic = "force-dynamic";
 
@@ -15,10 +16,7 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
   if (!customer) notFound();
 
   const [contacts, opps, quotes, workOrders, tasks, finance, timeline, noteRows] = await Promise.all([
-    ctx.db.query<{ id: string; name: string; role_title: string | null; email: string | null; phone: string | null }>(
-      "select id, name, role_title, email, phone from contacts where organization_id = $1 and customer_id = $2 order by is_primary desc",
-      [ctx.organizationId, id],
-    ),
+    listContacts(ctx, id),
     ctx.db.query<{ id: string; title: string; stage: string; estimated_value: string }>(
       "select id, title, stage, estimated_value from opportunities where organization_id = $1 and customer_id = $2 order by created_at desc",
       [ctx.organizationId, id],
@@ -70,9 +68,12 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
       />
       <div className="grid md:grid-cols-2 gap-4">
         <Section title="Contatos">
-          {contacts.rows.length === 0 ? <Muted>Sem contatos.</Muted> : contacts.rows.map((c) => (
-            <Row key={c.id}><span className="text-ink">{c.name}</span><span className="text-ink-muted text-xs">{c.role_title ?? c.email ?? c.phone}</span></Row>
-          ))}
+          <ContactsSection
+            customerId={id}
+            contacts={contacts}
+            canWrite={can(ctx.role, "update")}
+            canDelete={can(ctx.role, "delete")}
+          />
         </Section>
         <Section title="Comercial">
           {opps.rows.length === 0 ? <Muted>Sem oportunidades.</Muted> : opps.rows.map((o) => (

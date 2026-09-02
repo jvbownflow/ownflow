@@ -38,6 +38,20 @@ export async function listOpportunities(
   ).rows;
 }
 
+export async function getOpportunity(
+  ctx: ActorContext,
+  id: string,
+): Promise<(Opportunity & { customer_name: string }) | null> {
+  const res = await ctx.db.query<Opportunity & { customer_name: string }>(
+    `select o.id, o.title, o.stage, o.status, o.customer_id, o.estimated_value, o.next_step,
+            o.closed_at, o.lost_reason, o.created_at, c.name as customer_name
+       from opportunities o join customers c on c.id = o.customer_id
+      where o.organization_id = $1 and o.id = $2`,
+    [ctx.organizationId, id],
+  );
+  return res.rows[0] ?? null;
+}
+
 const createSchema = z.object({
   customerId: z.string().uuid("Selecione um cliente."),
   title: z.string().trim().min(3).max(200),

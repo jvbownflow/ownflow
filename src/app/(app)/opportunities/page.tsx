@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { getActorContext } from "@/core/session";
 import { can } from "@/core/context";
 import { listOpportunities } from "@/modules/crm/opportunities.service";
@@ -57,6 +58,14 @@ export default async function OpportunitiesPage() {
                     {i.next_step ? <div className="text-xs text-ink-subtle mt-1">→ {i.next_step}</div> : null}
                     {i.lost_reason ? <div className="text-xs text-critical mt-1">{i.lost_reason}</div> : null}
                     {canUpdate ? <StageControl opportunityId={i.id} stage={i.stage} /> : null}
+                    {i.status === "open" && can(ctx.role, "create") ? (
+                      <Link
+                        href={`/quotes/new?opportunityId=${i.id}`}
+                        className="mt-1.5 inline-block text-xs text-brand hover:underline"
+                      >
+                        Converter em orçamento
+                      </Link>
+                    ) : null}
                   </div>
                 ))}
                 {items.length === 0 ? <div className="text-xs text-ink-subtle">—</div> : null}

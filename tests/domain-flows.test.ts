@@ -7,9 +7,9 @@ import { getDatabase } from "@/core/db";
 import type { ActorContext } from "@/core/context";
 import { runMigrations } from "../scripts/migrate";
 import { seed } from "../scripts/seed";
-import { createCustomer, updateCustomer, addActivity } from "@/modules/customers/service";
+import { createCustomer, updateCustomer, addActivity, createContact, updateContact, deleteContact } from "@/modules/customers/service";
 import { createQuote, approveQuote, rejectQuote, updateQuoteDraft, getQuote } from "@/modules/sales/quotes.service";
-import { createOpportunity } from "@/modules/crm/opportunities.service";
+import { createOpportunity, getOpportunity } from "@/modules/crm/opportunities.service";
 import { registerPayment, getFinanceEntry, createFinanceEntry } from "@/modules/finance/service";
 import { changeOpportunityStage } from "@/modules/crm/opportunities.service";
 import { createTask, changeTaskStatus } from "@/modules/tasks/service";
@@ -222,6 +222,67 @@ describe("CRM — transição de estágio", () => {
     const types = events.rows.map((r) => (r as { type: string }).type);
     expect(types).toContain("opportunity.stage_changed");
     expect(types).toContain("opportunity.won");
+  });
+});
+
+describe("Clientes — contatos", () => {
+  it("adds, edits and removes a contact; a second primary demotes the first", async () => {
+    const customer = await createCustomer(ctx, { name: "Contatos SA", status: "active" });
+    if (!customer.ok) throw customer.error;
+
+    const c1 = await createContact(ctx, customer.value.id, { name: "Fulano", email: "fulano@example.com", isPrimary: true });
+    expect(c1.ok).toBe(true);
+    if (!c1.ok) return;
+    expect(c1.value.is_primary).toBe(true);
+
+    const c2 = await createContact(ctx, customer.value.id, { name: "Ciclana", isPrimary: true });
+    expect(c2.ok).toBe(true);
+
+    const db = getDatabase();
+    const primaries = await db.query<{ id: string }>(
+      "select id from contacts where organization_id = $1 and customer_id = $2 and is_primary",
+      [ctx.organizationId, customer.value.id],
+    );
+    expect(primaries.rows.length).toBe(1);
+    expect(primaries.rows[0]!.id).toBe(c2.ok ? c2.value.id : undefined);
+
+    const updated = await updateContact(ctx, c1.value.id, { name: "Fulano de Tal", roleTitle: "Compras" });
+    expect(updated.ok).toBe(true);
+    if (updated.ok) expect(updated.value.role_title).toBe("Compras");
+
+    const removed = await deleteContact(ctx, c1.value.id);
+    expect(removed.ok).toBe(true);
+
+    const viewer: typeof ctx = { ...ctx, role: "viewer" };
+    const denied = await createContact(viewer, customer.value.id, { name: "Sem permissão" });
+    expect(denied.ok).toBe(false);
+  });
+});
+
+describe("CRM — converter oportunidade em orçamento", () => {
+  it("creates a quote pre-filled from an opportunity, linked by opportunity_id", async () => {
+    const customer = await createCustomer(ctx, { name: "Conversão SA", status: "active" });
+    if (!customer.ok) throw customer.error;
+    const opp = await createOpportunity(ctx, {
+      customerId: customer.value.id,
+      title: "Reforma completa",
+      estimatedValue: 8000,
+    });
+    if (!opp.ok) throw opp.error;
+
+    const found = await getOpportunity(ctx, opp.value.id);
+    expect(found?.customer_id).toBe(customer.value.id);
+
+    const quote = await createQuote(ctx, {
+      customerId: customer.value.id,
+      opportunityId: opp.value.id,
+      items: [{ description: found!.title, quantity: 1, unitPrice: Number(found!.estimated_value) }],
+    });
+    expect(quote.ok).toBe(true);
+    if (quote.ok) {
+      expect(quote.value.opportunity_id).toBe(opp.value.id);
+      expect(Number(quote.value.total_amount)).toBe(8000);
+    }
   });
 });
 
