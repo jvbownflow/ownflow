@@ -18,7 +18,7 @@ _Registro enxuto para continuidade entre sessões. Não é diário._
 - Isolamento organizacional: `organization_id` em toda tabela. Multi-tenant topology indefinida. RLS → Fase F.
 - Autorização real server-side (`src/core/context.ts`, matriz papel×ação). Autenticação = stub dev (`src/core/session.ts`, cookie `ownflow_dev_user`) até Supabase Auth (Fase F).
 - **Automation Engine**: outbox `domain_events` na mesma transação; dispatcher assíncrono; idempotente por `unique(rule_id, domain_event_id)`. Trigger→Conditions→Actions, regras como dados.
-- **Communication Engine** provider-agnostic; `devProvider` marca msg como `simulated`.
+- **Communication Engine** provider-agnostic; `devProvider` marca msg como `simulated`. Boundary de recebimento (`receiveInboundMessage`) resolve cliente por telefone, cria/reabre conversa como `pending` (handoff humano) — é o seam que um webhook real chamará na Fase F; hoje só acessível via ação dev "Simular mensagem recebida" (`/conversations`, oculto em produção).
 - Financeiro = gerencial/operacional. Indicadores derivados das tabelas fonte.
 
 ## Funcional
@@ -43,9 +43,9 @@ _Registro enxuto para continuidade entre sessões. Não é diário._
 
 - `npm run typecheck` — limpo.
 - `npm run lint` — limpo.
-- `npm test` — 21 testes (3 arquivos): golden path, idempotência, papel bloqueado, editar cliente + notas, contatos (CRUD + contato principal exclusivo + guarda de papel), revisar rascunho de orçamento, rejeição de orçamento, criar/mover oportunidade, nota na oportunidade, conversão oportunidade→orçamento, pagamentos parcial/total + `finance_entry.paid`, transições de tarefa, equipe/papéis (guardas owner+self), automação entidade-agnóstica em `opportunity.won`, regra desativada inerte, editar regra + condição bloqueando disparo, thread de conversa (automação + resposta manual), driver `pg` + socket server (migrations/query/rollback pelo protocolo wire).
+- `npm test` — 22 testes (3 arquivos): golden path, idempotência, papel bloqueado, editar cliente + notas, contatos (CRUD + contato principal exclusivo + guarda de papel), revisar rascunho de orçamento, rejeição de orçamento, criar/mover oportunidade, nota na oportunidade, conversão oportunidade→orçamento, pagamentos parcial/total + `finance_entry.paid`, transições de tarefa, equipe/papéis (guardas owner+self), automação entidade-agnóstica em `opportunity.won`, regra desativada inerte, editar regra + condição bloqueando disparo, thread de conversa (automação + resposta manual), recebimento inbound (match por telefone, reabre conversa fechada como pending, canal sem provider falha, guarda de papel), driver `pg` + socket server (migrations/query/rollback pelo protocolo wire).
 - `npm run build` — produção OK (27 rotas, incl. `/automations/[id]/edit`, `/opportunities/[id]`).
-- Smoke test runtime (`npm run dev`, banco zerado): `/customers`, `/opportunities`, `/opportunities/[id]`, `/quotes`, `/automations` 200; página do cliente renderiza contatos existentes e formulário de contato; página da oportunidade renderiza orçamentos vinculados e formulário de nota; `/quotes/new?opportunityId=…` pré-preenche cliente e item a partir da oportunidade; `/automations/[id]/edit` carrega nome/gatilho/UI de condições da regra existente.
+- Smoke test runtime (`npm run dev`, banco zerado): `/customers`, `/opportunities`, `/opportunities/[id]`, `/quotes`, `/automations`, `/conversations` 200; página do cliente renderiza contatos existentes e formulário de contato; página da oportunidade renderiza orçamentos vinculados e formulário de nota; `/quotes/new?opportunityId=…` pré-preenche cliente e item a partir da oportunidade; `/automations/[id]/edit` carrega nome/gatilho/UI de condições da regra existente; `/conversations` mostra o botão dev "Simular mensagem recebida" (ausente em produção).
 
 ## Bloqueios
 
@@ -57,7 +57,7 @@ Nenhum. Supabase/Vercel/WhatsApp não solicitados (correto).
 2. ✔ Teste de integração do `pg-driver` + socket server (`tests/pg-driver-socket.test.ts`).
 3. ✔ Editar cliente, revisar rascunho de orçamento, editar contatos do cliente, converter oportunidade → orçamento em um clique.
 4. ✔ Automações: editar regra existente + UI de condições (Trigger→**Conditions**→Actions).
-5. Communication: inbound/webhook boundary, thread view com histórico, handoff humano.
+5. ✔ Communication: boundary de inbound (`receiveInboundMessage`, seam para webhook real na Fase F), thread view com histórico, handoff humano via status `pending`. Falta: provider real (`whatsapp_cloud`) — depende de credencial externa, fora do escopo local.
 6. ✔ CRM: atividades/notas na oportunidade e no cliente pela UI (página de detalhe da oportunidade).
 7. `role_permissions` ainda não é consultada — a matriz papel×ação é hardcoded em `context.ts` (fonte única; a tabela fica para customização por org na Fase F).
 8. RLS policies (Fase F, com Supabase).

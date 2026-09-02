@@ -134,6 +134,105 @@ export async function sendManualMessage(
   });
 }
 
+const inboundSchema = z.object({
+  channelKind: z.enum(["whatsapp", "email", "sms", "internal"]),
+  fromIdentity: z.string().trim().min(3).max(120),
+  body: z.string().trim().min(1).max(2000),
+});
+
+/**
+ * Inbound boundary: records a message arriving from a customer. This is the
+ * seam a real provider webhook will call in Phase F (Meta/Twilio callback →
+ * this function); for now it is only reachable via the dev "simulate inbound"
+ * action, since no real provider is wired up.
+ *
+ * Always sets the conversation to `pending` — an inbound message means a human
+ * needs to triage it (handoff), even if the thread was previously closed.
+ */
+export async function receiveInboundMessage(
+  ctx: ActorContext,
+  input: unknown,
+): Promise<Result<{ conversationId: string; messageId: string }>> {
+  if (!can(ctx.role, "create")) {
+    return err(new DomainError("forbidden", "Sem permissão para simular mensagens recebidas."));
+  }
+  const parsed = inboundSchema.safeParse(input);
+  if (!parsed.success) {
+    return err(new DomainError("validation", "Dados inválidos.", { issues: parsed.error.flatten() }));
+  }
+  const d = parsed.data;
+
+  return ctx.db.transaction(async (tx) => {
+    const channel = (
+      await tx.query<{ id: string }>(
+        `select id from comm_channels
+           where organization_id = $1 and kind = $2 and is_active = true
+           order by created_at asc limit 1`,
+        [ctx.organizationId, d.channelKind],
+      )
+    ).rows[0];
+    if (!channel) return err(new DomainError("not_found", `Nenhum canal ativo do tipo "${d.channelKind}".`));
+
+    const contact = (
+      await tx.query<{ customer_id: string }>(
+        "select customer_id from contacts where organization_id = $1 and phone = $2 limit 1",
+        [ctx.organizationId, d.fromIdentity],
+      )
+    ).rows[0];
+    const customer = contact
+      ? { id: contact.customer_id }
+      : (
+          await tx.query<{ id: string }>(
+            "select id from customers where organization_id = $1 and (phone = $2 or email = $2) limit 1",
+            [ctx.organizationId, d.fromIdentity],
+          )
+        ).rows[0];
+
+    let conversation = (
+      await tx.query<{ id: string }>(
+        `select id from comm_conversations
+           where organization_id = $1 and channel_id = $2
+             and ($3::uuid is null or customer_id = $3)
+           order by created_at desc limit 1`,
+        [ctx.organizationId, channel.id, customer?.id ?? null],
+      )
+    ).rows[0];
+    if (!conversation) {
+      conversation = (
+        await tx.query<{ id: string }>(
+          `insert into comm_conversations (organization_id, channel_id, customer_id, status, last_message_at)
+           values ($1,$2,$3,'pending', now()) returning id`,
+          [ctx.organizationId, channel.id, customer?.id ?? null],
+        )
+      ).rows[0]!;
+    }
+
+    const message = (
+      await tx.query<{ id: string }>(
+        `insert into comm_messages
+           (organization_id, conversation_id, direction, body, status, simulated, source_type)
+         values ($1,$2,'inbound',$3,'delivered',true,'inbound') returning id`,
+        [ctx.organizationId, conversation.id, d.body],
+      )
+    ).rows[0]!;
+
+    await tx.query(
+      "update comm_conversations set status = 'pending', last_message_at = now() where id = $1",
+      [conversation.id],
+    );
+    await appendAudit(tx, {
+      organizationId: ctx.organizationId,
+      actorUserId: ctx.userId,
+      entityType: "comm_conversation",
+      entityId: conversation.id,
+      action: "message_received",
+      summary: `Mensagem recebida de ${d.fromIdentity} (simulada).`,
+    });
+
+    return ok({ conversationId: conversation.id, messageId: message.id });
+  });
+}
+
 export async function setConversationStatus(
   ctx: ActorContext,
   conversationId: string,

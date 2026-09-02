@@ -15,7 +15,13 @@ import { changeOpportunityStage } from "@/modules/crm/opportunities.service";
 import { createTask, changeTaskStatus } from "@/modules/tasks/service";
 import { inviteMember, changeMemberRole, setMemberActive, listMembers } from "@/modules/identity/service";
 import { createRule, setRuleEnabled, listRules, updateRule, getRule } from "@/modules/automation/rules.service";
-import { getConversation, sendManualMessage, listConversations } from "@/modules/communication/service";
+import {
+  getConversation,
+  sendManualMessage,
+  listConversations,
+  receiveInboundMessage,
+  setConversationStatus,
+} from "@/modules/communication/service";
 
 let ctx: ActorContext;
 
@@ -492,6 +498,63 @@ describe("Communication — thread manual", () => {
 
     const bogus = await sendManualMessage(ctx, "00000000-0000-0000-0000-000000000000", { body: "oi" });
     expect(bogus.ok).toBe(false);
+  });
+});
+
+describe("Communication — recebimento inbound (boundary de webhook)", () => {
+  it("matches an existing contact by phone, reopens a closed thread as pending", async () => {
+    const customer = await createCustomer(ctx, { name: "Inbound Cliente", status: "active" });
+    if (!customer.ok) throw customer.error;
+    const db = getDatabase();
+    await db.query(
+      `insert into contacts (organization_id, customer_id, name, phone, is_primary)
+       values ($1,$2,'Contato Inbound','+55 11 98888-2222', true)`,
+      [ctx.organizationId, customer.value.id],
+    );
+
+    const first = await receiveInboundMessage(ctx, {
+      channelKind: "whatsapp",
+      fromIdentity: "+55 11 98888-2222",
+      body: "Oi, ainda estão atendendo?",
+    });
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+
+    const opened = await getConversation(ctx, first.value.conversationId);
+    expect(opened?.conversation.customer_id).toBe(customer.value.id);
+    expect(opened?.conversation.status).toBe("pending");
+    expect(opened?.messages[0]?.direction).toBe("inbound");
+    expect(opened?.messages[0]?.simulated).toBe(true);
+
+    const closed = await setConversationStatus(ctx, first.value.conversationId, "closed");
+    expect(closed.ok).toBe(true);
+
+    const second = await receiveInboundMessage(ctx, {
+      channelKind: "whatsapp",
+      fromIdentity: "+55 11 98888-2222",
+      body: "Voltei, alguém pode me ajudar?",
+    });
+    expect(second.ok).toBe(true);
+    if (second.ok) expect(second.value.conversationId).toBe(first.value.conversationId);
+
+    const reopened = await getConversation(ctx, first.value.conversationId);
+    expect(reopened?.conversation.status).toBe("pending");
+    expect(reopened?.messages.length).toBe(2);
+
+    const unknownChannel = await receiveInboundMessage(ctx, {
+      channelKind: "sms",
+      fromIdentity: "+55 11 98888-2222",
+      body: "canal sem provider ativo",
+    });
+    expect(unknownChannel.ok).toBe(false);
+
+    const viewer: typeof ctx = { ...ctx, role: "viewer" };
+    const denied = await receiveInboundMessage(viewer, {
+      channelKind: "whatsapp",
+      fromIdentity: "+55 11 98888-2222",
+      body: "sem permissão",
+    });
+    expect(denied.ok).toBe(false);
   });
 });
 

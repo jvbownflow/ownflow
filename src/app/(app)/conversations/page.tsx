@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { getActorContext } from "@/core/session";
+import { can } from "@/core/context";
 import { listConversations } from "@/modules/communication/service";
 import { Card, EmptyState, PageHeader, StatusBadge, formatDate } from "@/components/ui";
+import { SimulateInboundForm } from "./simulate-inbound-form";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +16,9 @@ export default async function ConversationsPage() {
       <PageHeader
         title="Conversas"
         description="Communication Engine — provider-agnostic. Mensagens em dev são simuladas."
+        action={
+          process.env.NODE_ENV !== "production" && can(ctx.role, "create") ? <SimulateInboundForm /> : undefined
+        }
       />
       <Card>
         {conversations.length === 0 ? (
