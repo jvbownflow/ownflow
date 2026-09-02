@@ -53,6 +53,15 @@ export async function listRules(ctx: ActorContext): Promise<AutomationRule[]> {
   ).rows;
 }
 
+export async function getRule(ctx: ActorContext, id: string): Promise<AutomationRule | null> {
+  const res = await ctx.db.query<AutomationRule>(
+    `select id, name, description, is_enabled, trigger_event, conditions, actions, created_at
+       from automation_rules where organization_id = $1 and id = $2`,
+    [ctx.organizationId, id],
+  );
+  return res.rows[0] ?? null;
+}
+
 export async function listRuns(ctx: ActorContext, limit = 30): Promise<AutomationRunRow[]> {
   return (
     await ctx.db.query<AutomationRunRow>(
@@ -94,11 +103,18 @@ const actionSchema = z.discriminatedUnion("type", [
   }),
 ]);
 
+const conditionSchema = z.object({
+  field: z.string().trim().min(1).max(80),
+  op: z.enum(["eq", "neq", "gt", "gte", "lt", "lte"]),
+  value: z.string().trim().min(1).max(200),
+});
+
 const ruleSchema = z.object({
   name: z.string().trim().min(3).max(120),
   description: z.string().trim().max(400).optional(),
   triggerEvent: z.enum(TRIGGER_EVENTS),
   isEnabled: z.boolean().default(true),
+  conditions: z.array(conditionSchema).default([]),
   actions: z.array(actionSchema).min(1, "Selecione ao menos uma ação."),
 });
 
@@ -119,9 +135,12 @@ export async function createRule(ctx: ActorContext, input: unknown): Promise<Res
       await tx.query<AutomationRule>(
         `insert into automation_rules
            (organization_id, name, description, is_enabled, trigger_event, conditions, actions)
-         values ($1,$2,$3,$4,$5,'[]'::jsonb,$6::jsonb)
+         values ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb)
          returning id, name, description, is_enabled, trigger_event, conditions, actions, created_at`,
-        [ctx.organizationId, d.name, d.description ?? null, d.isEnabled, d.triggerEvent, JSON.stringify(d.actions)],
+        [
+          ctx.organizationId, d.name, d.description ?? null, d.isEnabled, d.triggerEvent,
+          JSON.stringify(d.conditions), JSON.stringify(d.actions),
+        ],
       )
     ).rows[0]!;
     await appendAudit(tx, {
@@ -131,6 +150,48 @@ export async function createRule(ctx: ActorContext, input: unknown): Promise<Res
       entityId: row.id,
       action: "created",
       summary: `Automação "${row.name}" criada (${d.triggerEvent}).`,
+    });
+    return ok(row);
+  });
+}
+
+export async function updateRule(
+  ctx: ActorContext,
+  ruleId: string,
+  input: unknown,
+): Promise<Result<AutomationRule>> {
+  if (!can(ctx.role, "manage")) {
+    return err(new DomainError("forbidden", "Apenas administradores configuram automações."));
+  }
+  const parsed = ruleSchema.safeParse(input);
+  if (!parsed.success) {
+    return err(new DomainError("validation", parsed.error.issues[0]?.message ?? "Dados inválidos.", {
+      issues: parsed.error.flatten(),
+    }));
+  }
+  const d = parsed.data;
+
+  return ctx.db.transaction(async (tx) => {
+    const row = (
+      await tx.query<AutomationRule>(
+        `update automation_rules
+            set name = $3, description = $4, trigger_event = $5, conditions = $6::jsonb, actions = $7::jsonb
+          where id = $1 and organization_id = $2
+          returning id, name, description, is_enabled, trigger_event, conditions, actions, created_at`,
+        [
+          ruleId, ctx.organizationId, d.name, d.description ?? null, d.triggerEvent,
+          JSON.stringify(d.conditions), JSON.stringify(d.actions),
+        ],
+      )
+    ).rows[0];
+    if (!row) return err(new DomainError("not_found", "Automação não encontrada."));
+    await appendAudit(tx, {
+      organizationId: ctx.organizationId,
+      actorUserId: ctx.userId,
+      entityType: "automation_rule",
+      entityId: ruleId,
+      action: "updated",
+      summary: `Automação "${row.name}" atualizada.`,
     });
     return ok(row);
   });

@@ -2,6 +2,7 @@ import { getActorContext } from "@/core/session";
 import { can } from "@/core/context";
 import { listRules, listRuns } from "@/modules/automation/rules.service";
 import { Card, EmptyState, LinkButton, PageHeader, StatusBadge, formatDate } from "@/components/ui";
+import Link from "next/link";
 import { RuleToggle } from "./rule-toggle";
 
 export const dynamic = "force-dynamic";
@@ -31,12 +32,18 @@ export default async function AutomationsPage() {
                   <span className="font-medium text-ink">{r.name}</span>
                   <div className="flex items-center gap-2">
                     <StatusBadge status={r.is_enabled ? "sent" : "cancelled"} />
+                    {canManage ? (
+                      <Link href={`/automations/${r.id}/edit`} className="text-xs text-brand hover:underline">
+                        Editar
+                      </Link>
+                    ) : null}
                     {canManage ? <RuleToggle ruleId={r.id} enabled={r.is_enabled} /> : null}
                   </div>
                 </div>
                 {r.description ? <p className="text-sm text-ink-muted mt-1">{r.description}</p> : null}
                 <p className="text-xs text-ink-subtle mt-1.5">
                   <span className="font-mono">{r.trigger_event}</span>
+                  {r.conditions.length ? ` (${r.conditions.length} condição${r.conditions.length > 1 ? "ões" : ""})` : ""}
                   {" → "}
                   {r.actions.map((a) => a.type).join(", ")}
                 </p>

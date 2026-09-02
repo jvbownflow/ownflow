@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getActorContext } from "@/core/session";
-import { createRule, setRuleEnabled } from "@/modules/automation/rules.service";
+import { createRule, setRuleEnabled, updateRule } from "@/modules/automation/rules.service";
 import { toFormError } from "../_actions";
 import type { FormActionState } from "@/components/form";
 
@@ -54,6 +54,15 @@ function collectActions(formData: FormData): ParsedAction[] {
   return actions;
 }
 
+function collectConditions(formData: FormData) {
+  const fields = formData.getAll("cond_field").map(String);
+  const ops = formData.getAll("cond_op").map(String);
+  const values = formData.getAll("cond_value").map(String);
+  return fields
+    .map((field, i) => ({ field: field.trim(), op: ops[i] ?? "eq", value: (values[i] ?? "").trim() }))
+    .filter((c) => c.field && c.value);
+}
+
 export async function createRuleAction(
   _prev: FormActionState,
   formData: FormData,
@@ -64,6 +73,26 @@ export async function createRuleAction(
     description: formData.get("description"),
     triggerEvent: formData.get("triggerEvent"),
     isEnabled: formData.get("isEnabled") !== "false",
+    conditions: collectConditions(formData),
+    actions: collectActions(formData),
+  });
+  if (!result.ok) return toFormError(result.error);
+
+  revalidatePath("/automations");
+  redirect("/automations");
+}
+
+export async function updateRuleAction(
+  _prev: FormActionState,
+  formData: FormData,
+): Promise<FormActionState> {
+  const ctx = await getActorContext();
+  const ruleId = String(formData.get("ruleId") ?? "");
+  const result = await updateRule(ctx, ruleId, {
+    name: formData.get("name"),
+    description: formData.get("description"),
+    triggerEvent: formData.get("triggerEvent"),
+    conditions: collectConditions(formData),
     actions: collectActions(formData),
   });
   if (!result.ok) return toFormError(result.error);

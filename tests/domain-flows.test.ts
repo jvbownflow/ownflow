@@ -14,7 +14,7 @@ import { registerPayment, getFinanceEntry, createFinanceEntry } from "@/modules/
 import { changeOpportunityStage } from "@/modules/crm/opportunities.service";
 import { createTask, changeTaskStatus } from "@/modules/tasks/service";
 import { inviteMember, changeMemberRole, setMemberActive, listMembers } from "@/modules/identity/service";
-import { createRule, setRuleEnabled, listRules } from "@/modules/automation/rules.service";
+import { createRule, setRuleEnabled, listRules, updateRule, getRule } from "@/modules/automation/rules.service";
 import { getConversation, sendManualMessage, listConversations } from "@/modules/communication/service";
 
 let ctx: ActorContext;
@@ -387,6 +387,49 @@ describe("Automações — configuração e disparo entidade-agnóstico", () => 
 
     const rules = await listRules(ctx);
     expect(rules.some((r) => r.name === "Regra desligada" && !r.is_enabled)).toBe(true);
+  });
+
+  it("edits a rule's trigger/actions/conditions; a failing condition skips the run", async () => {
+    const rule = await createRule(ctx, {
+      name: "Editável",
+      triggerEvent: "opportunity.won",
+      actions: [{ type: "create_task", params: { title: "Original", priority: "low", dueInDays: 1 } }],
+    });
+    if (!rule.ok) throw rule.error;
+
+    const updated = await updateRule(ctx, rule.value.id, {
+      name: "Editável",
+      triggerEvent: "opportunity.won",
+      conditions: [{ field: "estimatedValue", op: "gte", value: "999999" }],
+      actions: [{ type: "create_task", params: { title: "Só se grande", priority: "high", dueInDays: 1 } }],
+    });
+    expect(updated.ok).toBe(true);
+
+    const fetched = await getRule(ctx, rule.value.id);
+    expect(fetched?.conditions).toEqual([{ field: "estimatedValue", op: "gte", value: "999999" }]);
+
+    const customer = await createCustomer(ctx, { name: "Condição Cliente", status: "active" });
+    if (!customer.ok) throw customer.error;
+    const opp = await createOpportunity(ctx, {
+      customerId: customer.value.id,
+      title: "Projeto pequeno",
+      estimatedValue: 500,
+    });
+    if (!opp.ok) throw opp.error;
+    await changeOpportunityStage(ctx, opp.value.id, "won");
+
+    const db = getDatabase();
+    const bad = await db.query(
+      "select 1 from tasks where organization_id = $1 and title = 'Só se grande'",
+      [ctx.organizationId],
+    );
+    expect(bad.rows.length).toBe(0);
+
+    const viewer: typeof ctx = { ...ctx, role: "viewer" };
+    const denied = await updateRule(viewer, rule.value.id, {
+      name: "x", triggerEvent: "opportunity.won", actions: [{ type: "create_task", params: { title: "x", priority: "low", dueInDays: 1 } }],
+    });
+    expect(denied.ok).toBe(false);
   });
 });
 
