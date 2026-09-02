@@ -193,6 +193,23 @@ describe("CRM — criar oportunidade", () => {
       expect(opp.value.status).toBe("open");
     }
   });
+
+  it("adds a note to an opportunity timeline", async () => {
+    const customer = await createCustomer(ctx, { name: "Nota Prospecto", status: "lead" });
+    if (!customer.ok) throw customer.error;
+    const opp = await createOpportunity(ctx, { customerId: customer.value.id, title: "Projeto com nota" });
+    if (!opp.ok) throw opp.error;
+
+    const note = await addActivity(ctx, { content: "Ligar na sexta-feira.", opportunityId: opp.value.id });
+    expect(note.ok).toBe(true);
+
+    const db = getDatabase();
+    const rows = await db.query<{ content: string }>(
+      "select content from activities where organization_id = $1 and opportunity_id = $2 and kind = 'note'",
+      [ctx.organizationId, opp.value.id],
+    );
+    expect(rows.rows.some((r) => r.content.includes("Ligar na sexta"))).toBe(true);
+  });
 });
 
 describe("CRM — transição de estágio", () => {

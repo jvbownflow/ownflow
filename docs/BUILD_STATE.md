@@ -34,6 +34,7 @@ _Registro enxuto para continuidade entre sessões. Não é diário._
   - Automações (`/automations/new`, `/automations/[id]/edit`): criar/editar regra (gatilho + condições + ações parametrizadas), ativar/desativar.
   - Contatos do cliente: adicionar/editar/remover na página do cliente (`ContactsSection`), com contato principal exclusivo por cliente.
   - Oportunidade → orçamento: link "Converter em orçamento" no pipeline abre `/quotes/new?opportunityId=…` com cliente e item pré-preenchidos.
+  - Página de detalhe da oportunidade (`/opportunities/[id]`): resumo, orçamentos vinculados, notas na timeline, linha do tempo de auditoria.
 - **Automation actions entidade-agnósticas**: `resolveSubject()` normaliza cliente/valor/referência a partir de quote, opportunity ou finance_entry — a mesma ação serve vários gatilhos. UI de condições genérica (campo/operador/valor comparado ao payload do evento); sem condições a regra dispara sempre.
 - Primitivos de formulário compartilhados: `src/components/form.tsx`.
 - Seed demo mais rico: orçamento pronto para aprovar, lançamentos financeiros, tarefas e evento de agenda (tudo fictício).
@@ -42,9 +43,9 @@ _Registro enxuto para continuidade entre sessões. Não é diário._
 
 - `npm run typecheck` — limpo.
 - `npm run lint` — limpo.
-- `npm test` — 19 testes (2 arquivos): golden path, idempotência, papel bloqueado, editar cliente + notas, contatos (CRUD + contato principal exclusivo + guarda de papel), revisar rascunho de orçamento, rejeição de orçamento, criar/mover oportunidade, conversão oportunidade→orçamento, pagamentos parcial/total + `finance_entry.paid`, transições de tarefa, equipe/papéis (guardas owner+self), automação entidade-agnóstica em `opportunity.won`, regra desativada inerte, editar regra + condição bloqueando disparo, thread de conversa (automação + resposta manual).
-- `npm run build` — produção OK (26 rotas, incl. `/automations/[id]/edit`).
-- Smoke test runtime (`npm run dev`, banco zerado): `/customers`, `/opportunities`, `/quotes`, `/automations` 200; página do cliente renderiza contatos existentes e formulário de contato; `/quotes/new?opportunityId=…` pré-preenche cliente e item a partir da oportunidade; `/automations/[id]/edit` carrega nome/gatilho/UI de condições da regra existente.
+- `npm test` — 20 testes (2 arquivos): golden path, idempotência, papel bloqueado, editar cliente + notas, contatos (CRUD + contato principal exclusivo + guarda de papel), revisar rascunho de orçamento, rejeição de orçamento, criar/mover oportunidade, nota na oportunidade, conversão oportunidade→orçamento, pagamentos parcial/total + `finance_entry.paid`, transições de tarefa, equipe/papéis (guardas owner+self), automação entidade-agnóstica em `opportunity.won`, regra desativada inerte, editar regra + condição bloqueando disparo, thread de conversa (automação + resposta manual).
+- `npm run build` — produção OK (27 rotas, incl. `/automations/[id]/edit`, `/opportunities/[id]`).
+- Smoke test runtime (`npm run dev`, banco zerado): `/customers`, `/opportunities`, `/opportunities/[id]`, `/quotes`, `/automations` 200; página do cliente renderiza contatos existentes e formulário de contato; página da oportunidade renderiza orçamentos vinculados e formulário de nota; `/quotes/new?opportunityId=…` pré-preenche cliente e item a partir da oportunidade; `/automations/[id]/edit` carrega nome/gatilho/UI de condições da regra existente.
 
 ## Bloqueios
 
@@ -57,7 +58,7 @@ Nenhum. Supabase/Vercel/WhatsApp não solicitados (correto).
 3. ✔ Editar cliente, revisar rascunho de orçamento, editar contatos do cliente, converter oportunidade → orçamento em um clique.
 4. ✔ Automações: editar regra existente + UI de condições (Trigger→**Conditions**→Actions).
 5. Communication: inbound/webhook boundary, thread view com histórico, handoff humano.
-6. CRM: atividades/notas na oportunidade e no cliente pela UI.
+6. ✔ CRM: atividades/notas na oportunidade e no cliente pela UI (página de detalhe da oportunidade).
 7. `role_permissions` ainda não é consultada — a matriz papel×ação é hardcoded em `context.ts` (fonte única; a tabela fica para customização por org na Fase F).
 8. RLS policies (Fase F, com Supabase).
 9. E2E Playwright quando o MCP reconectar.

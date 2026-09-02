@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getActorContext } from "@/core/session";
 import { changeOpportunityStage, createOpportunity, type Stage } from "@/modules/crm/opportunities.service";
+import { addActivity } from "@/modules/customers/service";
 import { toFormError } from "../_actions";
 import type { FormActionState } from "@/components/form";
 
@@ -40,5 +41,18 @@ export async function changeStageAction(
 
   revalidatePath("/opportunities");
   revalidatePath("/dashboard");
+  return { ok: true };
+}
+
+export async function addOpportunityNoteAction(
+  _prev: FormActionState,
+  formData: FormData,
+): Promise<FormActionState> {
+  const ctx = await getActorContext();
+  const opportunityId = String(formData.get("opportunityId") ?? "");
+  const result = await addActivity(ctx, { content: formData.get("content"), opportunityId });
+  if (!result.ok) return { error: result.error.message };
+
+  revalidatePath(`/opportunities/${opportunityId}`);
   return { ok: true };
 }

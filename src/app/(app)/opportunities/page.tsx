@@ -52,7 +52,9 @@ export default async function OpportunitiesPage() {
               <div className="space-y-2">
                 {items.map((i) => (
                   <div key={i.id} className="rounded-sm border border-border p-2">
-                    <div className="text-sm text-ink font-medium">{i.title}</div>
+                    <Link href={`/opportunities/${i.id}`} className="text-sm text-ink font-medium hover:underline">
+                      {i.title}
+                    </Link>
                     <div className="text-xs text-ink-muted">{i.customer_name}</div>
                     <div className="text-xs tabular-nums mt-1">{formatBRL(i.estimated_value)}</div>
                     {i.next_step ? <div className="text-xs text-ink-subtle mt-1">→ {i.next_step}</div> : null}
