@@ -53,7 +53,7 @@ Nenhum. Supabase/Vercel/WhatsApp não solicitados (correto).
 
 ## Débitos conhecidos / próximas prioridades
 
-1. `typedRoutes` desativado (atrito com `redirect()` dinâmico). Reavaliar.
+1. `typedRoutes`: reavaliado nesta sessão — ainda quebra (`href` genérico em `LinkButton`, alvos dinâmicos de `redirect()`). Mantido desativado; exigiria componentes de link genéricos sobre `Route<T>` em vários arquivos.
 2. ✔ Teste de integração do `pg-driver` + socket server (`tests/pg-driver-socket.test.ts`).
 3. ✔ Editar cliente, revisar rascunho de orçamento, editar contatos do cliente, converter oportunidade → orçamento em um clique.
 4. ✔ Automações: editar regra existente + UI de condições (Trigger→**Conditions**→Actions).
